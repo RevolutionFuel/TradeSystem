@@ -4595,10 +4595,20 @@ async function autoSetSoleDefault(contacts, target){
     catch(e){ console.warn('TS: auto-setContactDefault failed', e); }
   }
 }
+// Each picker load is numbered per page. The contacts lookup is a network
+// call, so if the vessel (or supplier) changes while one is in flight - e.g.
+// Milky Way picked, then corrected to Marie - the earlier answer can come
+// back after the selections were reset for the new vessel. It used to then
+// auto-tick the OLD vessel's default contact ("Dear Angus," on a Marie
+// enquiry) while the picker went on to list the new vessel's people. Only
+// the latest load for a page, for the vessel/supplier still on the form,
+// is allowed to change anything.
+const contactPickerLoadSeq = {};
 async function loadContactPicker(page){
   const { containerId, source } = CONTACT_PICKER_PAGES[page];
   const container = document.getElementById(containerId);
   if(!container) return;
+  const seq = (contactPickerLoadSeq[page] = (contactPickerLoadSeq[page] || 0) + 1);
   if(!window.TS || !window.TS.fetchContacts){
     container.innerHTML = '<div class="hint">Contact lookup needs the database connection — not available right now.</div>';
     return;
@@ -4618,15 +4628,23 @@ async function loadContactPicker(page){
     }
   }
   container.innerHTML = '<div class="hint">Loading contacts...</div>';
+  const stillCurrent = () => {
+    if(seq !== contactPickerLoadSeq[page]) return false;
+    if(source === 'supplier') return currentSupplierIdForPage(page) === ownerId;
+    const now = currentVesselAndOwnerIds();
+    return now.vesselId === vesselId && now.ownerId === ownerId;
+  };
   let result;
   try{
     result = await window.TS.fetchContacts(vesselId, ownerId);
   }catch(e){
-    container.innerHTML = '<div class="hint">Could not load contacts right now.</div>';
+    if(stillCurrent()) container.innerHTML = '<div class="hint">Could not load contacts right now.</div>';
     return;
   }
+  if(!stillCurrent()) return;
   if(vesselId) await autoSetSoleDefault(result.vesselContacts, {vesselId});
   if(ownerId) await autoSetSoleDefault(result.orgContacts, {organizationId: ownerId});
+  if(!stillCurrent()) return;
   // Auto-select every contact marked default, the first time this loads
   // with nothing already chosen — "the previous contact(s) chosen" becoming
   // the standing starting point, same idea as the formatting/signature
