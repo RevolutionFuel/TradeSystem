@@ -1159,7 +1159,7 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
           <div class="draft-options">
             <label class="opt-inline"><input type="checkbox" id="openDraftToSendQuote" checked onchange="onDraftOptionChange()"> Open draft to review &amp; send</label>
             <label class="opt-inline"><input type="checkbox" id="attachPdfQuote" onchange="onDraftOptionChange()"> Attach PDF to the draft</label>
-            <label class="opt-inline"><input type="checkbox" id="attachSpecsQuote" onchange="onDraftOptionChange()"> Attach spec sheets</label>
+            <label class="opt-inline"><input type="checkbox" id="attachSpecsQuote" onchange="onAttachSpecsChange('quote')"> Attach spec sheets</label>
           </div>
           <div class="copybar">
             <button class="btn-amber" id="draftQuoteOutlookBtn" onclick="draftQuoteInOutlook()" title="Creates a real draft in your connected Outlook mailbox">✉️ Draft in Outlook</button>
@@ -1502,7 +1502,7 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
             <div class="draft-options">
               <label class="opt-inline"><input type="checkbox" id="openDraftToSendCustomer" checked onchange="onDraftOptionChange()"> Open draft to review &amp; send</label>
               <label class="opt-inline"><input type="checkbox" id="attachPdfCustomer" onchange="onDraftOptionChange()"> Attach PDF to the draft</label>
-              <label class="opt-inline"><input type="checkbox" id="attachSpecsCustomer" onchange="onDraftOptionChange()"> Attach spec sheets</label>
+              <label class="opt-inline"><input type="checkbox" id="attachSpecsCustomer" onchange="onAttachSpecsChange('customer')"> Attach spec sheets</label>
             </div>
             <div class="copybar">
               <button class="btn-amber" id="draftCustomerOutlookBtn" onclick="draftCustomerInOutlook()" title="Creates a real draft in your connected Outlook mailbox">✉️ Draft in Outlook</button>
@@ -2555,6 +2555,34 @@ function draftCcAddressFor(pdfDocType){
   const senderEmail = (graphAccount && graphAccount.username || '').toLowerCase();
   return BROKER_CC_MAP[senderEmail] || null;
 }
+// "Attach spec sheets" (Quote and Confirm) ticks itself whenever a product
+// on that document is marked "Specifications attached" and has a sheet
+// uploaded - the email says "specifications attached", so the file should
+// go with it (John, 8 Dec 2026, after a Marie quote went out without one).
+// Default, then diverge: once the box is changed by hand on an order, it's
+// left alone until the next order is opened or started.
+let attachSpecsManuallySet = { quote:false, customer:false };
+const ATTACH_SPECS_BOXES = { quote:'attachSpecsQuote', customer:'attachSpecsCustomer' };
+// Products whose spec sheets go with this page's email. Multi-port: the
+// Quotation covers every option, the Confirmation the nominated options.
+function attachableSpecBlocks(page){
+  const idx = page === 'quote' ? docOptionIndices('all') : page === 'customer' ? docOptionIndices('nominated') : null;
+  const blocks = idx ? [].concat(...idx.map(i => withOption(i, ()=> productBlocks.slice()))) : (productBlocks || []);
+  return blocks.filter(b => b.specsAttached && b.specSheets && b.specSheets.length);
+}
+function syncAttachSpecsBox(page){
+  if(attachSpecsManuallySet[page] || optionSwapDepth > 0) return;
+  const el = document.getElementById(ATTACH_SPECS_BOXES[page]);
+  if(el) el.checked = attachableSpecBlocks(page).length > 0;
+}
+function onAttachSpecsChange(page){
+  attachSpecsManuallySet[page] = true;
+}
+function resetAttachSpecsBoxes(){
+  attachSpecsManuallySet = { quote:false, customer:false };
+  syncAttachSpecsBox('quote');
+  syncAttachSpecsBox('customer');
+}
 async function draftInOutlookGeneric(opts){
   if(!graphAccount){
     await saveOrderForEmailAction();
@@ -2618,11 +2646,7 @@ async function draftInOutlookGeneric(opts){
     // default on both pages it's offered on, since most drafts don't need
     // it attached.
     const attachSpecsCb = opts.attachSpecsCheckboxId ? document.getElementById(opts.attachSpecsCheckboxId) : null;
-    // Multi-port: the Quotation attaches every option's spec sheets, the
-    // Confirmation the nominated options'.
-    const specIdx = opts.page === 'quote' ? docOptionIndices('all') : opts.page === 'customer' ? docOptionIndices('nominated') : null;
-    const specSourceBlocks = specIdx ? [].concat(...specIdx.map(i => withOption(i, ()=> productBlocks.slice()))) : (productBlocks||[]);
-    const specProducts = (attachSpecsCb && attachSpecsCb.checked) ? specSourceBlocks.filter(b => b.specsAttached && b.specSheets && b.specSheets.length) : [];
+    const specProducts = (attachSpecsCb && attachSpecsCb.checked) ? attachableSpecBlocks(opts.page) : [];
     if(specProducts.length && window.TS && window.TS.getSpecSheetUrl){
       if(btn) btn.textContent = 'Attaching spec sheets...';
       // Each product's own spec sheets are already disambiguated against
@@ -11095,6 +11119,8 @@ async function pickManualStatus(status){
   closeStatusPickerOnce();
 }
 function render(){
+  syncAttachSpecsBox('quote');
+  syncAttachSpecsBox('customer');
   renderVesselMetaLine();
   renderTradeSummaryBar();
   renderMultiPortUi();
@@ -12598,6 +12624,7 @@ async function clearOrder(){
   activeOptionIdx = 0;
   currentBdnFilePath = null;
   renderMultiPortUi();
+  resetAttachSpecsBoxes();
   {
     const newRef = await generateQuoteReference();
     if(!isCurrentOrderLoad(clearTicket)) return;
@@ -17037,6 +17064,7 @@ function normaliseLoadedProductBlock(b){
   return block;
 }
 async function applyQuoteState(data){
+  attachSpecsManuallySet = { quote:false, customer:false };
   // Whatever order was on screen before - its options must not soak up
   // this order's fields while they're being filled in below.
   multiPortMode = false;
