@@ -150,6 +150,26 @@
     position:sticky; z-index:50;}
   .trade-summary-bar-row .trade-summary-bar{flex:1; min-width:260px;}
   .trade-summary-title{flex-basis:100%; font-size:10px; line-height:1.2; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--ink-soft); margin:0;}
+  /* Multi-port supply options (A, B...) - tab strip under the trade summary bar */
+  .option-tabs-bar{flex-basis:100%; display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding-top:6px; border-top:1px solid var(--line); margin-top:4px;}
+  .opt-tabs-title{font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--ink-soft); margin-right:2px;}
+  .opt-tab{display:inline-flex; align-items:center; gap:8px; background:#F5F2EA; border:1.5px solid var(--line); border-radius:8px; padding:4px 10px 4px 6px; cursor:pointer; font-family:inherit; color:var(--ink); text-align:left; max-width:320px;}
+  .opt-tab:hover{border-color:#D98A2C;}
+  .opt-tab.active{background:#1F064F; border-color:#1F064F; color:#fff;}
+  .opt-tab-key{display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%; background:#D98A2C; color:#fff; font-weight:700; font-size:12px; flex:none;}
+  .opt-tab.active .opt-tab-key{background:#F7BF4A; color:#0A1A3A;}
+  .opt-tab-text{display:flex; flex-direction:column; line-height:1.15; min-width:0;}
+  .opt-tab-port{font-weight:700; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .opt-tab-sub{font-size:10.5px; opacity:0.8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .opt-tab-badge{font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.03em; padding:2px 6px; border-radius:10px; background:#E8E2D3; color:#5c4a24; white-space:nowrap;}
+  .opt-tab-badge.nominated{background:#D7EDE0; color:#2E7D53;}
+  .opt-tab-remove{font-size:11px; opacity:0.55; padding:0 2px; margin-left:2px;}
+  .opt-tab-remove:hover{opacity:1; color:#B3492E;}
+  .opt-tab.active .opt-tab-remove:hover{color:#F7BF4A;}
+  .opt-tab-add{background:transparent; border:1.5px dashed #D98A2C; color:#B36A12; border-radius:8px; padding:6px 12px; font-weight:700; font-size:12px; cursor:pointer; font-family:inherit;}
+  .multiport-toggle{font-weight:600; color:#1F064F; margin-bottom:6px;}
+  .nominate-opt{align-items:flex-start; padding:6px 8px; border-radius:6px; margin-bottom:4px;}
+  .nominate-opt.current{background:#FBF6EA;}
   #orderSaveBtn.save-state-gray{background:#B0B0B0; color:#fff; cursor:not-allowed;}
   #orderSaveBtn.save-state-red{background:var(--bad); color:#fff;}
   #orderSaveBtn.save-state-green{background:var(--good); color:#fff;}
@@ -732,6 +752,7 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
     <div class="trade-summary-bar-row" id="globalStatusBar">
       <div class="trade-summary-title">Current loaded order summary:</div>
       <div id="tradeSummaryBar" class="trade-summary-bar"></div>
+      <div id="optionTabsBar" class="option-tabs-bar" style="display:none;"></div>
     </div>
 
     <div class="order-page" id="orderPageOrder">
@@ -745,8 +766,13 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
           </div>
           <div class="panel-body scroll-col" id="orderFormCol">
 
-            <fieldset>
-              <legend>Delivery details</legend>
+            <div id="orderOptionEditorHost">
+            <fieldset id="deliveryDetailsFieldset">
+              <legend id="deliveryDetailsLegend">Delivery details</legend>
+              <label class="opt-inline multiport-toggle">
+                <input type="checkbox" id="multiPortMode" onchange="toggleMultiPortMode(this.checked)"> This enquiry covers more than one port
+              </label>
+              <div class="hint" style="margin:-2px 0 10px;">Each port becomes its own supply option (A, B&hellip;) with its own ETA, supplier, products and prices &mdash; switch between them with the tabs at the top.</div>
               <div class="field autocomplete">
                 <label for="vesselOrder">Vessel <span style="font-weight:400; text-transform:none; color:var(--ink-soft);">(optional)</span></label>
                 <input type="text" id="vesselOrder" placeholder="Start typing a vessel name..." autocomplete="off"
@@ -779,14 +805,15 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
               <div class="hint">Vessel and supplier aren't required here — but if set, they pre-fill the vessel on the Quote page and the supplier on the Nominate page.</div>
             </fieldset>
 
-            <fieldset>
-              <legend>Products</legend>
+            <fieldset id="productsFieldset">
+              <legend id="productsLegend">Products</legend>
               <div id="productBlocksOrder"></div>
               <div class="btnbar">
                 <button class="btn-dashed" style="width:auto; flex:1;" onclick="addProductBlock('fuel')">+ Add Fuel</button>
                 <button class="btn-dashed" style="width:auto; flex:1;" onclick="addProductBlock('other')">+ Add Product or Service</button>
               </div>
             </fieldset>
+            </div>
 
             <fieldset>
               <legend>Assigned Broker</legend>
@@ -827,6 +854,9 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
             <button class="btn-ghost btn-sm" onclick="clearEnquiryFields()" title="Clears this page only — greeting, checkboxes, and signature. Vessel, port, ETA, and products are set on the Order page.">Clear form</button>
           </div>
           <div class="panel-body scroll-col" id="enquireFormCol">
+            <!-- Multi-port orders: the Details page's delivery + products
+                 fieldsets move in here (see placeOptionEditor()). -->
+            <div id="enquireOptionEditorHost" style="display:none;"></div>
 
             <fieldset>
               <legend>Contacts <span class="entity-tag supplier" id="contactEntity-enquire">Supplier</span></legend>
@@ -1032,7 +1062,7 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
           </fieldset>
 
           <fieldset>
-            <legend>Products &amp; pricing</legend>
+            <legend>Products &amp; pricing<span class="opt-suffix"></span></legend>
             <div id="productBlocksQuote"></div>
             <div class="hint" style="margin-top:8px;">To add, remove, or change products, quantities, or specs, go to the <b>Order</b> page — this page is for pricing only.</div>
             <div class="field" style="margin-top:14px;">
@@ -1165,8 +1195,14 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
               <div class="hint">Shared with Customer Confirmation. Only assign this once a quote actually progresses to an order — leave blank until then. The actual number isn't taken from the counter until the order is saved, so clicking this and not saving costs nothing.</div>
             </fieldset>
 
+            <fieldset id="nominateOptionsFieldset" style="display:none;">
+              <legend>Options being nominated</legend>
+              <div id="nominateOptionsList"></div>
+              <div class="hint">Tick each supply option the customer is taking. Each gets its own nomination to its supplier &mdash; switch to it with the tabs at the top and send it from this page. With two or more nominated, each nomination's order number carries the option letter (e.g. RF1770A, RF1770B). All nominated options go on the customer's Confirmation and Invoice.</div>
+            </fieldset>
+
             <fieldset>
-              <legend>Supplier</legend>
+              <legend>Supplier<span class="opt-suffix"></span></legend>
               <div class="field autocomplete">
                 <label for="supplierName">Supplier</label>
                 <input type="text" id="supplierName" placeholder="Start typing a supplier name..." autocomplete="off"
@@ -1178,7 +1214,7 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
                 Brokered Deal
               </label>
               <div class="hint" style="margin:2px 0 8px;">Displays customer sale price and commission on supplier confirmation. Only applies to the primary supplier.</div>
-              <label class="opt-inline" style="margin-top:8px;">
+              <label class="opt-inline" id="multiSupplierModeLabel" style="display:none; margin-top:8px;">
                 <input type="checkbox" id="multiSupplierMode" onchange="toggleMultiSupplierMode(this.checked)">
                 Products ordered are being supplied by more than one supplier
               </label>
@@ -1242,7 +1278,7 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
             </fieldset>
 
             <fieldset>
-              <legend>Products &amp; purchase pricing</legend>
+              <legend>Products &amp; purchase pricing<span class="opt-suffix"></span></legend>
               <div id="productBlocksSupply"></div>
               <div class="hint" style="margin-top:8px;">Purchase prices are used only on this Supply Confirmation (never shown on the Quote, Customer Confirmation, or Invoice). To add, remove, or change products, quantities, or specs, go to the <b>Order</b> page.</div>
             </fieldset>
@@ -1395,7 +1431,7 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
             </fieldset>
 
             <fieldset>
-              <legend>Products &amp; selling pricing</legend>
+              <legend>Products &amp; selling pricing<span class="opt-suffix"></span></legend>
               <div id="productBlocksCustomer"></div>
               <div class="hint" style="margin-top:8px;">Quantity and selling price here are the same fields as the Order and Quote pages — changing them here changes them everywhere. To add, remove, or change products or specs, go to the <b>Order</b> page.</div>
             </fieldset>
@@ -1525,7 +1561,7 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
             </fieldset>
 
             <fieldset>
-              <legend>Final delivery</legend>
+              <legend>Final delivery<span class="opt-suffix"></span></legend>
               <div class="field">
                 <label for="finalETA">Final date of delivery</label>
                 <input type="date" id="finalETA" oninput="renderInvoicePreviewOnly()">
@@ -1534,7 +1570,7 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
             </fieldset>
 
             <fieldset>
-              <legend>Final quantities</legend>
+              <legend>Final quantities<span class="opt-suffix"></span></legend>
               <div id="productBlocksInvoice"></div>
               <div class="hint" style="margin-top:8px;">Final quantities are saved separately from the ordered quantity on the Order page, so the invoice can reflect the actual delivered amount (e.g. temperature-corrected vs ambient). Leave blank to invoice at the originally ordered quantity.</div>
             </fieldset>
@@ -1581,12 +1617,16 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
             </fieldset>
 
             <fieldset>
-              <legend>Supplier's invoice</legend>
+              <legend id="supplierInvoiceLegend">Supplier's invoice</legend>
               <div class="field"><label for="supplierInvoiceNumber">Supplier's invoice number</label><input type="text" id="supplierInvoiceNumber" placeholder="e.g. the number on their invoice to us" oninput="render()"></div>
               <div class="hint">Their reference on the invoice they've sent us for this delivery — separate from our own invoice number, for tracking purposes only.</div>
               <div class="field" style="margin-top:10px;">
                 <label>Supplier's invoice copy</label>
                 <div id="supplierInvoiceFileSection"><div class="hint">Loading...</div></div>
+              </div>
+              <div class="field" style="margin-top:10px;">
+                <label>Bunker delivery note (BDN)</label>
+                <div id="bdnFileSection"><div class="hint">Loading...</div></div>
               </div>
             </fieldset>
 
@@ -2412,7 +2452,13 @@ function orderHasFuelProducts(){
 }
 function buildDraftSubject(word, dropFuelIfNoFuel){
   const vesselName = fv('vessel') || fv('vesselOrder') || '';
-  const port = fv('port') || '';
+  let port = fv('port') || '';
+  // Multi-port: the Quotation names every option's port, the Confirmation
+  // and Invoice the nominated ones; Enquiry/Nomination go to one supplier.
+  if(isMultiPort() && word !== 'Enquiry' && word !== 'Nomination'){
+    const idx = docOptionIndices(word === 'Quotation' ? 'all' : 'nominated');
+    port = Array.from(new Set(idx.map(i => (supplyOptions[i].port||'').trim()).filter(Boolean))).join(' / ');
+  }
   let w = word;
   if(dropFuelIfNoFuel && !orderHasFuelProducts()) w = w.replace('Fuel ', '');
   return [vesselName, port, w].filter(Boolean).join(' ') + ' - Revolution Fuel';
@@ -2572,7 +2618,11 @@ async function draftInOutlookGeneric(opts){
     // default on both pages it's offered on, since most drafts don't need
     // it attached.
     const attachSpecsCb = opts.attachSpecsCheckboxId ? document.getElementById(opts.attachSpecsCheckboxId) : null;
-    const specProducts = (attachSpecsCb && attachSpecsCb.checked) ? (productBlocks||[]).filter(b => b.specsAttached && b.specSheets && b.specSheets.length) : [];
+    // Multi-port: the Quotation attaches every option's spec sheets, the
+    // Confirmation the nominated options'.
+    const specIdx = opts.page === 'quote' ? docOptionIndices('all') : opts.page === 'customer' ? docOptionIndices('nominated') : null;
+    const specSourceBlocks = specIdx ? [].concat(...specIdx.map(i => withOption(i, ()=> productBlocks.slice()))) : (productBlocks||[]);
+    const specProducts = (attachSpecsCb && attachSpecsCb.checked) ? specSourceBlocks.filter(b => b.specsAttached && b.specSheets && b.specSheets.length) : [];
     if(specProducts.length && window.TS && window.TS.getSpecSheetUrl){
       if(btn) btn.textContent = 'Attaching spec sheets...';
       // Each product's own spec sheets are already disambiguated against
@@ -3001,6 +3051,11 @@ function deliveryDateHasPassed(){
   return new Date(deliveryIso) < new Date(new Date().toDateString());
 }
 function markStatus(flag){
+  // Multi-port: the tabs show which options' suppliers have been asked.
+  if(flag === 'awaitingPrices' && multiPortMode && supplyOptions[activeOptionIdx] && optionSwapDepth === 0){
+    supplyOptions[activeOptionIdx].enquirySent = true;
+    renderOptionTabsBar();
+  }
   if(orderStatusFlags[flag]) return; // already reached — no-op, keeps this cheap to call unconditionally
   const oldStatus = getOrderStatus();
   orderStatusFlags[flag] = true;
@@ -3069,7 +3124,25 @@ const STAGE_TARGET_STATUS = {enquire:'Awaiting Prices', quote:'Quoted', supply:'
 // missing". Deliberately only checks what's relevant to that specific page
 // (Supply cares about the supplier and buying price, not selling price;
 // Quote/Customer/Invoice care about selling price, not buying price).
+// Multi-port: the Quote checks every option, the Confirmation and Invoice
+// the nominated ones - each gap named with its option, and the jump link
+// switches to that option first.
 function getMissingDataWarnings(context){
+  if(isMultiPort() && optionSwapDepth === 0 && (context === 'quote' || context === 'customer' || context === 'invoice')){
+    const out = [];
+    if(context !== 'quote' && !nominatedOptionIndices().length) out.push({text:'No supply option has been nominated yet', page:'supply', selector:'#nominateOptionsList input'});
+    const idx = context === 'quote' ? allOptionIndices() : docOptionIndices('nominated');
+    idx.forEach(i => withOption(i, (o)=>{
+      getMissingDataWarningsForCurrentOption(context).forEach(w=>{
+        if(w.text === 'Vessel is missing'){ if(!out.some(x => x.text === w.text)) out.push(w); return; }
+        out.push(Object.assign({}, w, {text: optionLabel(o) + ': ' + w.text, optionIdx: i}));
+      });
+    }));
+    return out;
+  }
+  return getMissingDataWarningsForCurrentOption(context);
+}
+function getMissingDataWarningsForCurrentOption(context){
   const warnings = [];
   if(context !== 'supply' && !fv('vessel')) warnings.push({text:'Vessel is missing', page:'order', selector:'#vesselOrder'});
   if(context === 'supply' && !multiSupplierMode && !fv('supplierName')) warnings.push({text:'Supplier is missing', page:'supply', selector:'#supplierName'});
@@ -3117,6 +3190,7 @@ function jumpToMissingField(context, index){
   const warnings = getMissingDataWarnings(context);
   const w = warnings[index];
   if(!w || !w.selector) return;
+  if(w.optionIdx !== undefined) switchToOption(w.optionIdx);
   switchOrderPage(w.page);
   setTimeout(()=>{
     const el = document.querySelector(w.selector);
@@ -4980,6 +5054,12 @@ let orderSaveInProgress = false;
 function stateForComparison(state){
   const copy = Object.assign({}, state);
   delete copy.savedAt;
+  // Multi-port: switching which option is on screen changes the top-level
+  // copies of its fields, but not the order - compare the option records.
+  if(copy.multiPortMode){
+    delete copy.activeOptionIdx;
+    OPTION_TEXT_FIELDS.concat(OPTION_VAR_FIELDS, ['productBlocks','etaRangeMode']).forEach(k=>{ delete copy[k]; });
+  }
   return JSON.stringify(copy);
 }
 function hasAnyOrderContent(){
@@ -5302,6 +5382,7 @@ function buildOrderProductLines(){
 }
 function buildOrderSaveState(){
   const state = collectQuoteState();
+  if(isMultiPort()) return buildMultiPortSaveState(state);
   const totals = computeOrderSaveTotals();
   return Object.assign({}, state, {
     orderStatus: getOrderStatus(),
@@ -5314,6 +5395,43 @@ function buildOrderSaveState(){
     portId: resolvePortId(),
     portNameSnapshot: fv('port') || '',
     orderProductLines: buildOrderProductLines()
+  }, totals);
+}
+// Multi-port: the order row's at-a-glance columns (dashboard, digest,
+// spreadsheet) describe the nominated options. Before anything is
+// nominated, port and supplier list every option ("Gibraltar / Palma"),
+// while the money columns use option A alone - the options are
+// alternatives at that point, so adding them up would overstate the deal.
+function buildMultiPortSaveState(state){
+  const nom = nominatedOptionIndices();
+  const listed = nom.length ? nom : allOptionIndices();
+  const totalsIdx = nom.length ? nom : [0];
+  const opts = listed.map(i => supplyOptions[i]);
+  const uniq = arr => Array.from(new Set(arr.map(x => (x||'').trim()).filter(Boolean)));
+  const totals = withCombinedOptions(totalsIdx, ()=> computeOrderSaveTotals());
+  const productLines = [];
+  totalsIdx.forEach(i => withOption(i, ()=>{ productLines.push(...buildOrderProductLines()); }));
+  const etas = opts.map(o => o.eta).filter(Boolean).sort();
+  const finals = opts.map(o => o.finalETA).filter(Boolean).sort();
+  const first = opts[0];
+  return Object.assign({}, state, {
+    orderStatus: getOrderStatus(),
+    vesselId: resolveVesselId(),
+    vesselNameSnapshot: fv('vessel') || '',
+    customerOrgId: resolveOwnerId(),
+    customerNameSnapshot: fv('vOwner') || '',
+    supplierOrgId: resolveSupplierId(first.supplierName),
+    supplierNameSnapshot: uniq(opts.map(o => o.supplierName)).join(' / '),
+    portId: withOption(supplyOptions.indexOf(first), ()=> resolvePortId()),
+    portNameSnapshot: uniq(opts.map(o => o.port)).join(' / '),
+    // Order-row columns read from these top-level fields by saveOrder().
+    portLocation: first.portLocation || '',
+    eta: etas[0] || '',
+    finalETA: finals.length ? finals[finals.length-1] : '',
+    deliveryTime: first.deliveryTime || '',
+    supplierInvoiceNumber: uniq(opts.map(o => o.supplierInvoiceNumber)).join(' / '),
+    orderNumber: state.orderNumber,
+    orderProductLines: productLines
   }, totals);
 }
 async function saveOrderToDatabase(){
@@ -5934,6 +6052,372 @@ let multiSupplierMode = false;
 let currentSupplyViewSupplier = null;
 let confirmedSupplierNames = [];
 
+/* ===================== MULTI-PORT SUPPLY OPTIONS ===================== */
+// An enquiry can cover more than one port (John, 8 Dec 2026). Each supply
+// option (A, B, C...) has its own port, location, ETA, delivery time,
+// supplier, products/quantities/prices, final delivery date, supplier
+// invoice and BDN. The rest of the order (vessel, customer, terms, notes,
+// order number) is shared.
+//
+// How it fits the existing code: the form fields and productBlocks always
+// hold the option on screen (the "active" option), so every existing editor
+// and per-supplier document (Enquire, Nominate) works unchanged on it.
+// Documents that cover several options (Quote, Confirm, Invoice, profit,
+// save totals) render each option in turn through withOption(), which
+// points fv() and productBlocks at that option for the duration of the call
+// without touching the form itself.
+//
+// Off (the default), or on with only one option: the order behaves exactly
+// as a single-port order always has.
+//
+// Replaces the old per-product "more than one supplier" mode on Nominate
+// (John, 8 Dec 2026 - no saved order ever used it): two suppliers at one
+// port are now two options for the same port.
+let multiPortMode = false;
+let supplyOptions = [];
+let activeOptionIdx = 0;
+let fvOverride = null;          // field values of the option being rendered by withOption()
+let optionSwapDepth = 0;
+let currentBdnFilePath = null;  // single-port orders' BDN (multi-port: per option)
+
+// Form fields each option keeps its own value for. supplierNameOrder (Details)
+// mirrors supplierName (Nominate) - they're the same supplier.
+const OPTION_TEXT_FIELDS = ['port','portLocation','eta','etaTo','deliveryTime','supplierName','finalETA','supplierInvoiceNumber','enqGreeting','supGreeting'];
+// Per-option values that live in variables rather than form fields.
+const OPTION_VAR_FIELDS = ['enqSelectedContacts','enqCcContacts','supSelectedContacts','supCcContacts'];
+
+function isMultiPort(){ return multiPortMode && supplyOptions.length >= 2; }
+function domFieldValue(id){ const el = document.getElementById(id); return el ? el.value.trim() : ''; }
+function activeOption(){ return multiPortMode ? (supplyOptions[activeOptionIdx] || null) : null; }
+
+function newOptionRecord(key){
+  return {
+    key, port:'', portLocation:'', eta:'', etaTo:'', etaRangeMode:false, deliveryTime:'', supplierName:'',
+    finalETA:'', supplierInvoiceNumber:'', enqGreeting:'', supGreeting:'',
+    productBlocks:[], enqSelectedContacts:[], enqCcContacts:[], supSelectedContacts:[], supCcContacts:[], supContactsManuallySet:false,
+    nominated:false, supplierConfirmed:false, enquirySent:false, supplierInvoiceFilePath:null, bdnFilePath:null
+  };
+}
+function nextOptionKey(){
+  const used = new Set(supplyOptions.map(o=>o.key));
+  for(let i = 0; i < 26; i++){ const k = String.fromCharCode(65+i); if(!used.has(k)) return k; }
+  return 'Z';
+}
+
+// Copies the form (the option on screen) into its record. Skipped while a
+// withOption() render is in progress - the form isn't what's being looked at.
+function captureActiveOption(){
+  if(!multiPortMode || optionSwapDepth > 0) return;
+  const o = supplyOptions[activeOptionIdx];
+  if(!o) return;
+  OPTION_TEXT_FIELDS.forEach(id=>{ o[id] = domFieldValue(id); });
+  const r = document.getElementById('etaRangeMode');
+  o.etaRangeMode = !!(r && r.checked);
+  o.productBlocks = productBlocks;
+  o.enqSelectedContacts = enqSelectedContacts;
+  o.enqCcContacts = enqCcContacts;
+  o.supSelectedContacts = supSelectedContacts;
+  o.supCcContacts = supCcContacts;
+  o.supContactsManuallySet = supContactsManuallySet;
+}
+// Puts an option's values into the form and the per-option variables.
+function applyOptionToForm(o){
+  OPTION_TEXT_FIELDS.forEach(id=>{ const el = document.getElementById(id); if(el) el.value = o[id] || ''; });
+  const supOrderEl = document.getElementById('supplierNameOrder');
+  if(supOrderEl) supOrderEl.value = o.supplierName || '';
+  const r = document.getElementById('etaRangeMode');
+  if(r) r.checked = !!o.etaRangeMode;
+  const row = document.getElementById('etaRangeRow');
+  if(row) row.style.display = o.etaRangeMode ? 'flex' : 'none';
+  productBlocks = o.productBlocks || (o.productBlocks = []);
+  enqSelectedContacts = o.enqSelectedContacts || [];
+  enqCcContacts = o.enqCcContacts || [];
+  supSelectedContacts = o.supSelectedContacts || [];
+  supCcContacts = o.supCcContacts || [];
+  supContactsManuallySet = !!o.supContactsManuallySet;
+  selectedSupplier = SUPPLIERS.find(s => s.name === o.supplierName) || null;
+}
+function optionFieldMap(o){
+  const m = {};
+  OPTION_TEXT_FIELDS.forEach(id=>{ m[id] = (o[id] || '').trim(); });
+  m.supplierNameOrder = m.supplierName;
+  m.etaRangeMode = !!o.etaRangeMode;
+  return m;
+}
+// Runs fn with fv() and productBlocks pointing at option i. Single-port
+// orders (or the option already on screen) run fn as-is.
+function withOption(i, fn){
+  const o = supplyOptions[i];
+  if(!isMultiPort() || !o) return fn(null);
+  if(i === activeOptionIdx && optionSwapDepth === 0) return fn(o);
+  captureActiveOption();
+  const prevOverride = fvOverride, prevBlocks = productBlocks;
+  fvOverride = optionFieldMap(o);
+  productBlocks = o.productBlocks || [];
+  optionSwapDepth++;
+  try{ return fn(o); }
+  finally{ optionSwapDepth--; fvOverride = prevOverride; productBlocks = prevBlocks; }
+}
+// Runs fn with productBlocks holding every listed option's products - for
+// figures that add up across options (profit, saved totals). fv() reads
+// the first listed option.
+function withCombinedOptions(indices, fn){
+  if(!isMultiPort() || !indices || !indices.length) return fn();
+  if(indices.length === 1) return withOption(indices[0], fn);
+  captureActiveOption();
+  const prevOverride = fvOverride, prevBlocks = productBlocks;
+  fvOverride = optionFieldMap(supplyOptions[indices[0]]);
+  productBlocks = [].concat(...indices.map(i => supplyOptions[i].productBlocks || []));
+  optionSwapDepth++;
+  try{ return fn(); }
+  finally{ optionSwapDepth--; fvOverride = prevOverride; productBlocks = prevBlocks; }
+}
+function allOptionIndices(){ return supplyOptions.map((o,i)=>i); }
+function nominatedOptionIndices(){
+  captureActiveOption();
+  return supplyOptions.map((o,i)=> o.nominated ? i : -1).filter(i => i >= 0);
+}
+// Which options a document covers: the Quote shows every option; the
+// Confirmation and Invoice show the nominated ones (or the one on screen,
+// with a missing-information warning, until one is nominated). null means
+// a single-port order - render as always.
+function docOptionIndices(kind){
+  if(!isMultiPort()) return null;
+  if(kind === 'all') return allOptionIndices();
+  const nom = nominatedOptionIndices();
+  return nom.length ? nom : [activeOptionIdx];
+}
+// Options whose figures make up the order's totals/profit: the nominated
+// ones; before anything is nominated, just the one on screen (the options
+// are alternatives until then, so adding them up would mislead).
+function totalsOptionIndices(){
+  if(!isMultiPort()) return null;
+  const nom = nominatedOptionIndices();
+  return nom.length ? nom : [activeOptionIdx];
+}
+function optionLabel(o){ return 'Option ' + o.key; }
+function optionTitle(o, prefix){
+  const bits = [(prefix || 'Option') + ' ' + o.key];
+  const port = (o.port || '').trim();
+  if(port) bits.push(port);
+  return bits.join(': ');
+}
+// "12 December 2026" (or the range) for an option without touching the form.
+function optionEtaText(o){ return withOption(supplyOptions.indexOf(o), ()=> getEtaDisplayText()); }
+
+/* ---------- switching, adding, removing ---------- */
+function rerenderAfterOptionChange(){
+  // Contact pickers list the previous option's supplier's people - close
+  // them; "Show available contacts" brings the right ones back.
+  ['contactPickerEnquire','contactPickerSupply'].forEach(id=>{ const el = document.getElementById(id); if(el) el.innerHTML = ''; });
+  renderProductBlocks();
+  renderMultiPortUi();
+  updateSupplyPreviewTitle();
+  render();
+  renderSupply();
+  renderCustomer();
+  renderEnquiry();
+  renderInvoicePreviewOnly();
+  if(document.getElementById('orderPageSummary') && document.getElementById('orderPageSummary').classList.contains('active')) renderSummary();
+}
+function switchToOption(i){
+  if(!multiPortMode || !supplyOptions[i] || i === activeOptionIdx) return;
+  captureActiveOption();
+  activeOptionIdx = i;
+  applyOptionToForm(supplyOptions[i]);
+  rerenderAfterOptionChange();
+}
+// New option: same products and quantities as the one on screen, but no
+// prices, supplier or delivery details - those are what differ by port.
+function copyBlocksForNewOption(blocks){
+  return (blocks || []).map(b=>{
+    const c = JSON.parse(JSON.stringify(b));
+    c.id = 'pb'+(pbCounter++);
+    c.sellingPrice = ''; c.costPrice = ''; c.exchangeRate = '';
+    c.fees = []; c.costFees = [];
+    c.finalQuantity = ''; c.finalBuySplit = false; c.finalBuyQuantity = '';
+    c.supplierName = '';
+    c.specSheets = [];
+    return c;
+  });
+}
+function addSupplyOption(){
+  if(!multiPortMode) return;
+  if(supplyOptions.length >= 26) return;
+  captureActiveOption();
+  const o = newOptionRecord(nextOptionKey());
+  o.productBlocks = copyBlocksForNewOption(productBlocks);
+  supplyOptions.push(o);
+  supplyOptions.sort((a,b)=> a.key.localeCompare(b.key));
+  activeOptionIdx = supplyOptions.indexOf(o);
+  applyOptionToForm(o);
+  rerenderAfterOptionChange();
+  const portEl = document.getElementById('port');
+  if(portEl && document.getElementById('orderPageOrder').classList.contains('active')) portEl.focus();
+}
+function removeSupplyOption(i){
+  const o = supplyOptions[i];
+  if(!o || supplyOptions.length < 2) return;
+  const what = [optionTitle(o), o.supplierName].filter(Boolean).join(' — ');
+  const warn = (o.supplierConfirmed ? '\n\nA nomination has already been sent for this option.' : '') +
+    ((o.supplierInvoiceFilePath || o.bdnFilePath) ? '\n\nIts supplier invoice / BDN will no longer be linked to this order.' : '');
+  if(!confirm('Remove ' + what + ' from this order? Its port, products and prices are deleted.' + warn)) return;
+  captureActiveOption();
+  supplyOptions.splice(i, 1);
+  if(activeOptionIdx >= supplyOptions.length) activeOptionIdx = supplyOptions.length - 1;
+  else if(i < activeOptionIdx) activeOptionIdx--;
+  applyOptionToForm(supplyOptions[activeOptionIdx]);
+  recheckSupplierConfirmedStatus();
+  rerenderAfterOptionChange();
+}
+function toggleMultiPortMode(checked){
+  const cb = document.getElementById('multiPortMode');
+  if(checked){
+    if(multiPortMode) return;
+    multiPortMode = true;
+    const a = newOptionRecord('A');
+    supplyOptions = [a];
+    activeOptionIdx = 0;
+    captureActiveOption();
+    // The existing order's supplier invoice / BDN belong to option A now.
+    a.supplierInvoiceFilePath = currentSupplierInvoiceFilePath || null;
+    a.bdnFilePath = currentBdnFilePath || null;
+    a.supplierConfirmed = !!orderStatusFlags.supplierConfirmed;
+    a.nominated = !!orderStatusFlags.supplierConfirmed;
+    a.enquirySent = !!orderStatusFlags.awaitingPrices;
+    addSupplyOption();
+    return;
+  }
+  if(!multiPortMode) return;
+  if(supplyOptions.length > 1){
+    const keep = supplyOptions[activeOptionIdx];
+    if(!confirm('Go back to a single port?\n\n' + optionTitle(keep) + ' (the one on screen) is kept. Every other option — its port, products and prices — is deleted.')){
+      if(cb) cb.checked = true;
+      return;
+    }
+  }
+  captureActiveOption();
+  const kept = supplyOptions[activeOptionIdx];
+  multiPortMode = false;
+  supplyOptions = [];
+  activeOptionIdx = 0;
+  if(kept){
+    currentBdnFilePath = kept.bdnFilePath || null;
+    if((kept.supplierInvoiceFilePath || null) !== (currentSupplierInvoiceFilePath || null)){
+      currentSupplierInvoiceFilePath = kept.supplierInvoiceFilePath || null;
+      persistSupplierInvoicePathColumn(currentSupplierInvoiceFilePath);
+    }
+  }
+  rerenderAfterOptionChange();
+}
+// Single-port orders keep their supplier invoice in the orders table's own
+// column; going back to a single port has to write that column directly.
+async function persistSupplierInvoicePathColumn(path){
+  if(!isRealUuid(currentOrderDbId) || !window.TS || !window.TS.getClient) return;
+  try{
+    const { error } = await window.TS.getClient().from('orders').update({
+      supplier_invoice_file_path: path || null,
+      supplier_invoice_file_uploaded_at: path ? new Date().toISOString() : null
+    }).eq('id', currentOrderDbId);
+    if(error) throw error;
+  }catch(e){ console.error('TS: could not update the supplier invoice link', e); }
+}
+function toggleOptionNominated(i, checked){
+  const o = supplyOptions[i];
+  if(!o) return;
+  captureActiveOption();
+  o.nominated = !!checked;
+  recheckSupplierConfirmedStatus();
+  renderMultiPortUi();
+  updateSupplyPreviewTitle();
+  render();
+  renderSupply();
+  renderCustomer();
+  renderInvoicePreviewOnly();
+}
+// "Supplier Confirmed" once every nominated option's nomination has gone.
+function recheckSupplierConfirmedStatus(){
+  if(!isMultiPort()) return;
+  const nom = nominatedOptionIndices();
+  if(nom.length && nom.every(i => supplyOptions[i].supplierConfirmed)) markStatus('supplierConfirmed');
+}
+
+/* ---------- on-screen pieces ---------- */
+function renderMultiPortUi(){
+  const cb = document.getElementById('multiPortMode');
+  if(cb) cb.checked = multiPortMode;
+  renderOptionTabsBar();
+  renderNominateOptionsList();
+  const legend = document.getElementById('deliveryDetailsLegend');
+  if(legend) legend.textContent = multiPortMode && supplyOptions[activeOptionIdx] ? 'Delivery details — ' + optionLabel(supplyOptions[activeOptionIdx]) : 'Delivery details';
+  // Per-option fieldsets on Quote/Nominate/Confirm/Invoice say which option they edit.
+  const suffix = isMultiPort() && supplyOptions[activeOptionIdx] ? ' — ' + optionTitle(supplyOptions[activeOptionIdx]) : '';
+  document.querySelectorAll('.opt-suffix').forEach(el=>{ el.textContent = suffix; });
+  const prodLegend = document.getElementById('productsLegend');
+  if(prodLegend) prodLegend.textContent = multiPortMode && supplyOptions[activeOptionIdx] ? 'Products — ' + optionLabel(supplyOptions[activeOptionIdx]) : 'Products';
+  // Old per-product supplier mode is retired - keep its controls hidden.
+  ['multiSupplierModeLabel','multiSupplierSection','supplierViewFieldset'].forEach(id=>{ const el = document.getElementById(id); if(el) el.style.display = 'none'; });
+  placeOptionEditor();
+  scheduleStickyOffsetUpdate();
+}
+function renderOptionTabsBar(){
+  const bar = document.getElementById('optionTabsBar');
+  if(!bar) return;
+  if(!multiPortMode){ bar.style.display = 'none'; bar.innerHTML = ''; return; }
+  captureActiveOption();
+  const nomCount = supplyOptions.filter(o=>o.nominated).length;
+  const tabs = supplyOptions.map((o,i)=>{
+    const sub = [optionEtaText(o), o.supplierName].filter(Boolean).join(' · ');
+    const badges = [];
+    if(o.enquirySent && !o.nominated) badges.push('<span class="opt-tab-badge">Enquired</span>');
+    if(o.nominated) badges.push(`<span class="opt-tab-badge nominated">${o.supplierConfirmed ? '✓ Nominated' : 'To nominate'}</span>`);
+    const remove = supplyOptions.length > 1 ? `<span class="opt-tab-remove" title="Remove ${escAttr(optionLabel(o))}" onclick="event.stopPropagation(); removeSupplyOption(${i})">✕</span>` : '';
+    return `<button type="button" class="opt-tab${i===activeOptionIdx?' active':''}" onclick="switchToOption(${i})">
+      <span class="opt-tab-key">${escHtml(o.key)}</span>
+      <span class="opt-tab-text"><span class="opt-tab-port">${escHtml(o.port || 'Port not set')}</span>${sub ? `<span class="opt-tab-sub">${escHtml(sub)}</span>` : ''}</span>
+      ${badges.join('')}${remove}
+    </button>`;
+  }).join('');
+  bar.style.display = 'flex';
+  bar.innerHTML = `<span class="opt-tabs-title">Supply options${nomCount ? ` <span style="font-weight:400;">(${nomCount} nominated)</span>` : ''}:</span>${tabs}
+    <button type="button" class="opt-tab-add" onclick="addSupplyOption()" title="Add another port / ETA to this enquiry">+ Add port</button>`;
+}
+// Nominate page: which options are being nominated.
+function renderNominateOptionsList(){
+  const fs = document.getElementById('nominateOptionsFieldset');
+  const list = document.getElementById('nominateOptionsList');
+  if(!fs || !list) return;
+  if(!isMultiPort()){ fs.style.display = 'none'; list.innerHTML = ''; return; }
+  fs.style.display = 'block';
+  list.innerHTML = supplyOptions.map((o,i)=>{
+    const total = withOption(i, ()=>{ const t = formatOrderTotalLine(); return t ? t.line : ''; });
+    const detail = [o.supplierName || 'no supplier yet', optionEtaText(o), total].filter(Boolean).join(' · ');
+    return `<label class="opt-inline nominate-opt${i===activeOptionIdx?' current':''}">
+      <input type="checkbox" ${o.nominated?'checked':''} onchange="toggleOptionNominated(${i}, this.checked)">
+      <span><b>${escHtml(optionTitle(o))}</b> <span style="color:var(--ink-soft);">${escHtml(detail)}</span>
+      ${o.supplierConfirmed ? ' <span class="opt-tab-badge nominated">✓ Nomination sent</span>' : ''}
+      ${i!==activeOptionIdx ? ` <a href="javascript:void(0)" onclick="event.preventDefault(); switchToOption(${i})">view</a>` : ' <span style="color:var(--ink-soft);">(on screen)</span>'}</span>
+    </label>`;
+  }).join('');
+}
+// With more than one option, the Enquire page gets the option's own port,
+// ETA, supplier and products to edit (John: "add specific ETA, Products,
+// Quantities and Suppliers" per tab). Rather than a second copy of those
+// inputs, the Details page's own two fieldsets move to whichever of the
+// two pages is open - one set of fields, so nothing can get out of step.
+function placeOptionEditor(){
+  const delivery = document.getElementById('deliveryDetailsFieldset');
+  const products = document.getElementById('productsFieldset');
+  const enquireHost = document.getElementById('enquireOptionEditorHost');
+  const orderHost = document.getElementById('orderOptionEditorHost');
+  if(!delivery || !products || !enquireHost || !orderHost) return;
+  const enquireOpen = document.getElementById('orderPageEnquire').classList.contains('active');
+  const host = (isMultiPort() && enquireOpen) ? enquireHost : orderHost;
+  if(delivery.parentNode !== host){ host.appendChild(delivery); host.appendChild(products); }
+  enquireHost.style.display = host === enquireHost ? 'block' : 'none';
+}
+
+
 // Brokered Deal only ever changes what the CURRENTLY-VIEWED supplier's own
 // confirmation shows - it never applies to other suppliers' confirmations
 // on a multi-supplier order, even though the checkbox itself is a single,
@@ -5960,7 +6444,8 @@ function onBrokeredDealChange(){
 function updateSupplyPreviewTitle(){
   const el = document.getElementById('supplyPreviewTitle');
   if(!el) return;
-  el.textContent = isBrokeredDealActiveForCurrentView() ? 'Brokered deal confirmation preview' : 'Supply confirmation preview';
+  el.textContent = (isBrokeredDealActiveForCurrentView() ? 'Brokered deal confirmation preview' : 'Supply confirmation preview') +
+    (isMultiPort() && supplyOptions[activeOptionIdx] ? ' — ' + optionTitle(supplyOptions[activeOptionIdx]) + (supplyOptions[activeOptionIdx].nominated ? '' : ' (not ticked as nominated yet)') : '');
 }
 // Supplier can now be picked from either the Order page (optional early entry)
 // or the Supply Confirmation page (where it's actually required).
@@ -6201,6 +6686,14 @@ function getCurrentSupplierName(){
 // mode (RF1746A, RF1746B...); single-supplier mode is untouched.
 function getSupplyOrderNumberForView(){
   const base = fv('orderNumberSupply');
+  // Multi-port (John, 8 Dec 2026): the option letter goes on only when two
+  // or more options are nominated - RF1770A, RF1770B; a lone nominated
+  // option is just RF1770.
+  if(isMultiPort()){
+    const o = supplyOptions[activeOptionIdx];
+    if(!base || !o) return base;
+    return (o.nominated && nominatedOptionIndices().length >= 2) ? base + o.key : base;
+  }
   if(!base || !multiSupplierMode) return base;
   const letter = getSupplierLetterMap()[currentSupplyViewSupplier];
   return base + (letter || '');
@@ -6227,6 +6720,19 @@ async function confirmCustomerAndAssignOrderNumber(){
   if(confirmProgressStatus('customer')){ markStatus('customerConfirmed'); stampOrderConfirmed(); await ensureOrderNumberAssigned(); }
 }
 async function markSupplierConfirmedForCurrentView(){
+  if(isMultiPort()){
+    // Sending an option's nomination nominates it. "Supplier Confirmed"
+    // once every nominated option's nomination has gone.
+    if(!confirmProgressStatus('supply')) return;
+    const o = supplyOptions[activeOptionIdx];
+    o.nominated = true;
+    o.supplierConfirmed = true;
+    stampOrderConfirmed();
+    recheckSupplierConfirmedStatus();
+    await ensureOrderNumberAssigned();
+    renderMultiPortUi();
+    return;
+  }
   if(!multiSupplierMode){
     // Single-supplier mode — exactly the original behavior, completely
     // unaffected by the multi-supplier tracking below (which requires at
@@ -6933,7 +7439,7 @@ function renderProductBlocks(){
   renderCustomerProductBlocks();
   renderInvoiceProductBlocks();
   renderOrderSummaryPreview();
-  renderMultiSupplierSection();
+  renderMultiPortUi();
 }
 function renderOrderProductBlocks(){
   const container = document.getElementById('productBlocksOrder');
@@ -8146,7 +8652,20 @@ function buildOrderSummaryRows(filterToSupplierView){
 // customer-facing order summary table elsewhere deliberately keeps using the
 // originally ordered quantity, since that table is shown before final figures
 // are even known.
+// Multi-port: profit is the nominated options added together - or, until
+// one is nominated, the option on screen on its own (they're alternatives).
 function buildProfitSummaryHtml(costAdjustment){
+  const idx = totalsOptionIndices();
+  if(!idx) return buildProfitSummaryHtmlForCurrentBlocks(costAdjustment);
+  const html = withCombinedOptions(idx, ()=> buildProfitSummaryHtmlForCurrentBlocks(costAdjustment));
+  if(!html) return html;
+  const nom = nominatedOptionIndices();
+  const note = nom.length
+    ? `Profit for the nominated option${nom.length>1?'s':''}: ${nom.map(i=>optionTitle(supplyOptions[i])).join(' + ')}`
+    : `Profit for ${optionTitle(supplyOptions[activeOptionIdx])} (on screen) — no option nominated yet`;
+  return `<div class="hint" style="margin:10px 0 -4px; font-weight:600;">${escHtml(note)}</div>` + html;
+}
+function buildProfitSummaryHtmlForCurrentBlocks(costAdjustment){
   const productRows = [];
   productBlocks.forEach(b=>{
     const d = productBlockText(b);
@@ -8479,9 +8998,15 @@ const PDF_DOC_CONFIG = {
 function pdfLogoSrc(){
   return 'data:image/png;base64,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';
 }
-function buildPdfQuotationHtml(docType){
+function buildPdfQuotationHtml(docType, optionResolved){
   docType = PDF_DOC_CONFIG[docType] ? docType : 'quotation';
   const cfg = PDF_DOC_CONFIG[docType];
+  // Multi-port: the Quotation covers every supply option, the Customer
+  // Confirmation the nominated ones - one block each. A Confirmation with a
+  // single nominated option is just that option's document.
+  const pdfOptIdx = docType === 'quotation' ? docOptionIndices('all') : docType === 'customer' ? docOptionIndices('nominated') : null;
+  if(!optionResolved && pdfOptIdx && pdfOptIdx.length === 1) return withOption(pdfOptIdx[0], ()=> buildPdfQuotationHtml(docType, true));
+  const multiPdf = !!(pdfOptIdx && pdfOptIdx.length > 1);
   // Font size and spacing are tightened on all three of these (aiming for a
   // single page); the further structural changes below — folding the
   // signature into the header, dropping the greeting in favour of a plain
@@ -8574,7 +9099,7 @@ function buildPdfQuotationHtml(docType){
         if(fv('vIMO')) forLines.push(`<strong>IMO Number / Official Number:</strong> ${escHtml(fv('vIMO'))}`);
       }
     }
-    if(!isConfirmation){
+    if(!isConfirmation && !multiPdf){
       if(fv('port')) forLines.push(`<span style="display:block; margin-top:10px;"><strong>Port of Delivery:</strong> ${escHtml(fv('port'))}</span>`);
       if(fv('portLocation')) forLines.push(`Location: ${escHtml(fv('portLocation'))}`);
       if(fv('eta')) forLines.push(`<strong>Delivery Date Requested:</strong> ${escHtml(getEtaDisplayText())}`);
@@ -8620,7 +9145,7 @@ function buildPdfQuotationHtml(docType){
   // Confirmation, same as the order summary table above — a supplier should
   // never see another supplier's line items on their own confirmation.
   const productSourceBlocks = docType === 'supplier' ? getSupplyViewProducts() : productBlocks;
-  const productSections = productSourceBlocks.map((b, idx)=>{
+  const buildProductSections = (srcBlocks) => srcBlocks.map((b, idx)=>{
     const d = productBlockText(b);
     const label = d.isOther ? (d.name||'Other Product') : (d.grade||'Product');
     let html = tightLayout
@@ -8657,6 +9182,7 @@ function buildPdfQuotationHtml(docType){
     if(tightLayout) html += `</div>`;
     return html;
   }).join('');
+  const productSections = buildProductSections(productSourceBlocks);
 
   const paymentLine = docType === 'supplier' ? getSupPaymentLine() : docType === 'customer' ? getCustPaymentLine() : getPaymentLine();
   const validity = fv('validityMins');
@@ -8686,6 +9212,30 @@ function buildPdfQuotationHtml(docType){
   const summaryHtml = buildOrderSummaryTableHtml(isBrokered ? 'selling' : cfg.priceMode, false, docType === 'supplier', tightLayout, isBrokered ? 'Customer Selling Price' : undefined);
   const summaryHasExcluded = summaryHtml.includes('— *');
   const commissionSummaryHtml = isBrokered ? buildCommissionSummaryTableHtml(true, tightLayout) : '';
+  // Multi-port: each option's delivery details, summary table and product
+  // specs, one block after another.
+  let optionBlocksHtml = '';
+  if(multiPdf){
+    optionBlocksHtml = pdfOptIdx.map(i => withOption(i, (o)=>{
+      const dl = [];
+      if(fv('port')) dl.push(`<strong>Port:</strong> ${escHtml(fv('port'))}`);
+      if(fv('portLocation')) dl.push(`<strong>Location:</strong> ${escHtml(fv('portLocation'))}`);
+      if(fv('eta')) dl.push(`<strong>${docType === 'quotation' ? 'Delivery Date Requested' : 'ETA'}:</strong> ${escHtml(getEtaDisplayText())}`);
+      if(fv('deliveryTime')) dl.push(`<strong>Time of Delivery:</strong> ${escHtml(fv('deliveryTime'))}`);
+      const sum = buildOrderSummaryTableHtml(cfg.priceMode, false, false, tightLayout);
+      return `<div class="option-block">
+        <div class="option-heading">${escHtml(optionTitle(o, docType === 'customer' ? 'Delivery' : 'Option'))}</div>
+        ${dl.length ? `<div class="option-delivery">${dl.join(' &nbsp;&middot;&nbsp; ')}</div>` : ''}
+        ${sum}
+        ${sum.includes('— *') ? `<div style="font-size:9pt; color:#B3492E; margin-top:-4px;">* Excludes item(s) where the price and quantity units could not be converted against each other.</div>` : ''}
+        ${buildProductSections(productBlocks)}
+      </div>`;
+    })).join('');
+    if(docType === 'customer'){
+      const combined = withCombinedOptions(pdfOptIdx, ()=> formatOrderTotalLine());
+      if(combined) optionBlocksHtml += `<div class="option-grand-total"><strong>Order Total (all deliveries):</strong> ${escHtml(combined.line)}</div>`;
+    }
+  }
 
   // Delivery Details and Vessel Specifics get their own clearly-formatted,
   // side-by-side row on Supplier/Customer Confirmation paperwork — always
@@ -8694,10 +9244,12 @@ function buildPdfQuotationHtml(docType){
   const showDeliveryVesselRow = docType === 'supplier' || docType === 'customer';
   let deliveryLines = [], vesselLines = [], agentLinesHtml = '';
   if(showDeliveryVesselRow){
-    if(fv('port')) deliveryLines.push(`<div><strong>Port:</strong> ${escHtml(fv('port'))}</div>`);
-    if(fv('portLocation')) deliveryLines.push(`<div><strong>Location:</strong> ${escHtml(fv('portLocation'))}</div>`);
-    if(fv('eta')) deliveryLines.push(`<div><strong>ETA:</strong> ${escHtml(getEtaDisplayText())}</div>`);
-    if(fv('deliveryTime')) deliveryLines.push(`<div><strong>Time of Delivery:</strong> ${escHtml(fv('deliveryTime'))}</div>`);
+    if(!multiPdf && fv('port')) deliveryLines.push(`<div><strong>Port:</strong> ${escHtml(fv('port'))}</div>`);
+    if(!multiPdf){
+      if(fv('portLocation')) deliveryLines.push(`<div><strong>Location:</strong> ${escHtml(fv('portLocation'))}</div>`);
+      if(fv('eta')) deliveryLines.push(`<div><strong>ETA:</strong> ${escHtml(getEtaDisplayText())}</div>`);
+      if(fv('deliveryTime')) deliveryLines.push(`<div><strong>Time of Delivery:</strong> ${escHtml(fv('deliveryTime'))}</div>`);
+    }
 
     if(vesselName) vesselLines.push(`<div><strong>Vessel:</strong> ${escHtml(vesselName)}</div>`);
     if(fv('vIMO')) vesselLines.push(`<div><strong>IMO:</strong> ${escHtml(fv('vIMO'))}</div>`);
@@ -8744,7 +9296,11 @@ function buildPdfQuotationHtml(docType){
   .closing { margin-top: ${tightLayout ? '10px' : '20px'}; page-break-inside: avoid; }
   .sig-block { margin-top: 6px; font-size: ${tightLayout ? '9.5pt' : '11pt'}; }
   .sig-block .company { font-weight: bold; font-size: ${tightLayout ? '10.5pt' : '12.5pt'}; color: #1F064F; margin: 3px 0 6px; }
-  .doc-footer { margin-top: ${tightLayout ? '12px' : '30px'}; padding-top: 12px; border-top: 1px solid #DAD3C1; font-size: 8.5pt; color: #8A8577; line-height: 1.5; }
+${multiPdf ? `  .option-block { margin: ${tightLayout ? '8pt 0 10pt' : '12pt 0 16pt'}; padding: ${tightLayout ? '6pt 8pt' : '10pt 12pt'}; border: 1pt solid #DAD3C1; border-left: 3pt solid #D98A2C; border-radius: 4pt; page-break-inside: avoid; }
+  .option-heading { font-size: ${tightLayout ? '11.5pt' : '14pt'}; font-weight: 700; color: #1F064F; margin-bottom: 3pt; }
+  .option-delivery { font-size: ${tightLayout ? '9pt' : '10.5pt'}; margin-bottom: 5pt; }
+  .option-grand-total { text-align: right; font-size: ${tightLayout ? '10pt' : '12pt'}; color: #1F064F; margin: 4pt 0 8pt; }
+` : ''}  .doc-footer { margin-top: ${tightLayout ? '12px' : '30px'}; padding-top: 12px; border-top: 1px solid #DAD3C1; font-size: 8.5pt; color: #8A8577; line-height: 1.5; }
   ${tightLayout ? `
   .product-spec-block { page-break-inside: avoid; margin-bottom: 4pt; }
   .product-spec-block h3 { font-size: 10.5pt; margin: 8pt 0 3pt; padding-bottom: 2pt; }
@@ -8787,13 +9343,13 @@ function buildPdfQuotationHtml(docType){
     <div class="intro">${escHtml((docType === 'supplier' ? fv('supGreeting') : fv('greeting')) || greetingText('Captain,'))}</div>
     <div class="intro">${escHtml(introText)}</div>`}
 
-    <div class="terms-heading">${isBrokered ? 'Customer Order Summary' : (docType === 'quotation' ? 'Summary' : 'Order Summary')}</div>
-    ${summaryHtml}
-    ${summaryHasExcluded ? `<div style="font-size:9pt; color:#B3492E; margin-top:-4px;">* Excludes item(s) where the price and quantity units could not be converted against each other.</div>` : ''}
+    <div class="terms-heading">${multiPdf ? (docType === 'quotation' ? 'Supply Options' : 'Deliveries') : isBrokered ? 'Customer Order Summary' : (docType === 'quotation' ? 'Summary' : 'Order Summary')}</div>
+    ${multiPdf ? optionBlocksHtml : summaryHtml}
+    ${(summaryHasExcluded && !multiPdf) ? `<div style="font-size:9pt; color:#B3492E; margin-top:-4px;">* Excludes item(s) where the price and quantity units could not be converted against each other.</div>` : ''}
     ${commissionSummaryHtml ? `<div class="terms-heading" style="margin-top:14pt;">Commission Summary</div>${commissionSummaryHtml}` : ''}
     ${fv('taxStatus') ? `<div style="font-size:${tightLayout?'9pt':'11pt'}; margin-top:4pt;"><b>Tax Status:</b> ${escHtml(fv('taxStatus'))}</div>` : ''}
 
-    ${productSections}
+    ${multiPdf ? '' : productSections}
 
     ${(paymentLine || (cfg.showValidity && validity)) ? `<div class="terms-heading">Terms</div><ul class="terms-list" style="font-size:${tightLayout?'9pt':'11pt'}; margin:0; padding-left:18pt;">
       ${paymentLine ? `<li style="margin-bottom:${tightLayout?'1.5pt':'3pt'};">Payment terms: ${escHtml(paymentLine)}</li>` : ''}
@@ -8898,10 +9454,24 @@ const CURRENCY_DISPLAY_NAMES = { EUR:'EURO' };
 function currencyDisplayName(code){
   return CURRENCY_DISPLAY_NAMES[code] || code || '';
 }
-function buildSpreadsheetRow(includeInvoiceFields){
+// One spreadsheet row per delivery: a multi-port order with two or more
+// nominated options gets a row per option, its letter in Order Part (B) -
+// the same letter as on that option's nomination (RF1770A, RF1770B).
+function buildSpreadsheetRows(includeInvoiceFields){
+  if(!isMultiPort()) return [buildSpreadsheetRow(includeInvoiceFields, '')];
+  const idx = docOptionIndices('nominated');
+  // The order's one purchase-side adjustment goes on the first row only.
+  return idx.map((i, n) => withOption(i, (o)=>{
+    const prev = fvOverride;
+    if(n > 0) fvOverride = Object.assign({}, fvOverride || {}, {costAdjustmentAmount: ''});
+    try{ return buildSpreadsheetRow(includeInvoiceFields, idx.length > 1 ? o.key : ''); }
+    finally{ fvOverride = prev; }
+  }));
+}
+function buildSpreadsheetRow(includeInvoiceFields, orderPart){
   const vesselId = resolveVesselId();
   const orderNumberVal = fv('orderNumberSupply') || fv('orderNumberCustomer') || fv('orderNumberInvoice');
-  const orderPart = (multiSupplierMode && orderNumberVal) ? (getSupplierLetterMap()[currentSupplyViewSupplier] || '') : '';
+  orderPart = orderNumberVal ? (orderPart || '') : '';
   const reference = vesselId ? vesselPaymentReference(vesselId) : '';
   const dueDates = includeInvoiceFields ? orderDueDates() : { customerDueDate:'', supplierDueDate:'' };
   const todayIso = isoDate(new Date());
@@ -8975,8 +9545,8 @@ function formatSpreadsheetNumber(v){
 // colours, and alignment all survive the paste into Excel/Sheets, which a
 // plain writeText() call can't carry.
 async function copyOrderRowForSpreadsheet(includeInvoiceFields, color, btnEl){
-  const row = buildSpreadsheetRow(includeInvoiceFields);
-  const plainText = row.join('\t');
+  const rows = buildSpreadsheetRows(includeInvoiceFields);
+  const plainText = rows.map(r => r.join('\t')).join('\n');
   // Fine dotted border on every cell's left and right by default; the four
   // columns that mark section boundaries (I/J - broker/status, Q/W - the
   // uncoloured received/paid date columns) get a heavier double line on
@@ -8998,7 +9568,7 @@ async function copyOrderRowForSpreadsheet(includeInvoiceFields, color, btnEl){
   const LEFT_BORDER = '0.5pt dotted #999999';
   const RIGHT_BORDER_DEFAULT = '0.5pt dotted #999999';
   const RIGHT_BORDER_DOUBLE = '2.25pt double #000000';
-  const cellsHtml = row.map((v, i) => {
+  const cellsHtmlFor = (row) => row.map((v, i) => {
     const meta = SPREADSHEET_COLUMN_META[i] || {align:'center', bg:null};
     const displayValue = meta.number ? formatSpreadsheetNumber(v) : v;
     const bgStyle = meta.bg ? `background-color:${meta.bg};` : '';
@@ -9016,7 +9586,7 @@ async function copyOrderRowForSpreadsheet(includeInvoiceFields, color, btnEl){
   // format; Excel reads it back on paste. "Short Date" is Excel's built-in
   // date format (dd/mm/yyyy on a UK setup), the same one it gives a date
   // typed into a General cell; #,##0.00 matches formatSpreadsheetNumber.
-  const html = `<style>.ts-num{mso-number-format:"\\#\\,\\#\\#0\\.00";} .ts-date{mso-number-format:"Short Date";}</style><table style="border-collapse:collapse;"><tr style="color:${color}; font-family:Calibri, sans-serif; font-size:12pt;">${cellsHtml}</tr></table>`;
+  const html = `<style>.ts-num{mso-number-format:"\\#\\,\\#\\#0\\.00";} .ts-date{mso-number-format:"Short Date";}</style><table style="border-collapse:collapse;">${rows.map(row => `<tr style="color:${color}; font-family:Calibri, sans-serif; font-size:12pt;">${cellsHtmlFor(row)}</tr>`).join('')}</table>`;
   try{
     if(navigator.clipboard && window.ClipboardItem){
       await navigator.clipboard.write([
@@ -9103,69 +9673,98 @@ function computeInvoiceData(){
   const rows = [];
   const productRows = []; // product-only, no fees — used by the email's simpler Product/Quantity lines
   let anyExcluded = false;
-  productBlocks.forEach(b=>{
-    const d = productBlockText(b);
-    const label = d.isOther ? (d.name || 'Other Product') : (d.grade || 'Product');
-    const spec = d.specs.length ? d.specs[0][1] : '';
-    const saleQty = parseNum(b.finalQuantity) !== null ? b.finalQuantity : b.quantity;
-    // Commission Invoice reflects what we're actually being charged for by the
-    // supplier — so when the purchase side is billed on a different final
-    // quantity, the commission is calculated on that figure, not the sale one.
-    const buyQty = b.finalBuySplit && parseNum(b.finalBuyQuantity) !== null ? b.finalBuyQuantity : saleQty;
-    const qty = isCommission ? buyQty : saleQty;
-    const unit = b.unit;
+  // Multi-port: every nominated option is billed on this one invoice, each
+  // delivery's lines under its own heading row. The Commission Invoice is
+  // addressed to one supplier, so it stays with the option on screen.
+  const invOptIdx = isCommission ? null : docOptionIndices('nominated');
+  const deliveries = [];
+  const addRowsForCurrentOption = () => {
+    productBlocks.forEach(b=>{
+      const d = productBlockText(b);
+      const label = d.isOther ? (d.name || 'Other Product') : (d.grade || 'Product');
+      const spec = d.specs.length ? d.specs[0][1] : '';
+      const saleQty = parseNum(b.finalQuantity) !== null ? b.finalQuantity : b.quantity;
+      // Commission Invoice reflects what we're actually being charged for by the
+      // supplier — so when the purchase side is billed on a different final
+      // quantity, the commission is calculated on that figure, not the sale one.
+      const buyQty = b.finalBuySplit && parseNum(b.finalBuyQuantity) !== null ? b.finalBuyQuantity : saleQty;
+      const qty = isCommission ? buyQty : saleQty;
+      const unit = b.unit;
 
-    let unitPrice = null, excluded = false;
-    if(isCommission){
-      const sellNum = parseNum(b.sellingPrice);
-      const costNum = parseNum(b.costPrice);
-      if(sellNum !== null && costNum !== null){
-        let costInSellingCurrency = costNum;
-        if(b.costCurrency && b.currency && b.costCurrency !== b.currency){
-          const rate = parseNum(b.exchangeRate);
-          if(rate === null){ excluded = true; }
-          else costInSellingCurrency = costNum * rate;
+      let unitPrice = null, excluded = false;
+      if(isCommission){
+        const sellNum = parseNum(b.sellingPrice);
+        const costNum = parseNum(b.costPrice);
+        if(sellNum !== null && costNum !== null){
+          let costInSellingCurrency = costNum;
+          if(b.costCurrency && b.currency && b.costCurrency !== b.currency){
+            const rate = parseNum(b.exchangeRate);
+            if(rate === null){ excluded = true; }
+            else costInSellingCurrency = costNum * rate;
+          }
+          if(!excluded) unitPrice = sellNum - costInSellingCurrency;
         }
-        if(!excluded) unitPrice = sellNum - costInSellingCurrency;
+      } else {
+        unitPrice = parseNum(b.sellingPrice);
       }
-    } else {
-      unitPrice = parseNum(b.sellingPrice);
-    }
 
-    const qtyNum = parseNum(qty);
-    const amount = (!excluded && qtyNum !== null && unitPrice !== null) ? qtyNum * unitPrice : null;
-    if(excluded) anyExcluded = true;
-    rows.push({label, spec, qty: qtyNum, unit, unitPrice, amount, excluded, currency: b.currency});
-    productRows.push({label, qty: qtyNum, unit});
+      const qtyNum = parseNum(qty);
+      const amount = (!excluded && qtyNum !== null && unitPrice !== null) ? qtyNum * unitPrice : null;
+      if(excluded) anyExcluded = true;
+      rows.push({label, spec, qty: qtyNum, unit, unitPrice, amount, excluded, currency: b.currency});
+      productRows.push({label, qty: qtyNum, unit});
 
-    // Fees are customer-facing charges — included on Invoice/Proforma, not
-    // relevant to a Commission Invoice (which is specifically about the
-    // per-product margin, not pass-through charges).
-    if(!isCommission){
-      (b.fees||[]).forEach(f=>{
-        const amt = parseNum(f.amount);
-        if(amt === null) return;
-        const feeUnit = f.unit || 'Lumpsum';
-        if(feeUnit === 'Lumpsum'){
-          rows.push({label: f.description || 'Fee', spec:'', qty:null, unit:'', unitPrice:null, amount: amt, excluded:false, currency: b.currency});
-        } else if(feeUnit === 'Percentage'){
-          const base = (qtyNum !== null && unitPrice !== null) ? qtyNum*unitPrice : null;
-          const feeAmt = base !== null ? (amt/100)*base : null;
-          rows.push({label: (f.description||'Fee') + ` (${amt}%)`, spec:'', qty:null, unit:'', unitPrice:null, amount: feeAmt, excluded: feeAmt===null, currency: b.currency});
-        } else {
-          const feeTotal = calcFeeTotal(f, saleQty, unit, 'sellingConversionFactor');
-          const feeQtyDisplay = unitKind(feeUnit) === 'integer' ? parseNum(f.sellingConversionFactor) : qtyNum;
-          rows.push({label: f.description || 'Fee', spec:'', qty: feeQtyDisplay, unit: feeUnit, unitPrice: amt, amount: feeTotal, excluded: feeTotal===null, currency: b.currency});
-        }
-      });
-    }
-  });
-
-  const currency = (productBlocks[0] && productBlocks[0].currency) || 'USD';
+      // Fees are customer-facing charges — included on Invoice/Proforma, not
+      // relevant to a Commission Invoice (which is specifically about the
+      // per-product margin, not pass-through charges).
+      if(!isCommission){
+        (b.fees||[]).forEach(f=>{
+          const amt = parseNum(f.amount);
+          if(amt === null) return;
+          const feeUnit = f.unit || 'Lumpsum';
+          if(feeUnit === 'Lumpsum'){
+            rows.push({label: f.description || 'Fee', spec:'', qty:null, unit:'', unitPrice:null, amount: amt, excluded:false, currency: b.currency});
+          } else if(feeUnit === 'Percentage'){
+            const base = (qtyNum !== null && unitPrice !== null) ? qtyNum*unitPrice : null;
+            const feeAmt = base !== null ? (amt/100)*base : null;
+            rows.push({label: (f.description||'Fee') + ` (${amt}%)`, spec:'', qty:null, unit:'', unitPrice:null, amount: feeAmt, excluded: feeAmt===null, currency: b.currency});
+          } else {
+            const feeTotal = calcFeeTotal(f, saleQty, unit, 'sellingConversionFactor');
+            const feeQtyDisplay = unitKind(feeUnit) === 'integer' ? parseNum(f.sellingConversionFactor) : qtyNum;
+            rows.push({label: f.description || 'Fee', spec:'', qty: feeQtyDisplay, unit: feeUnit, unitPrice: amt, amount: feeTotal, excluded: feeTotal===null, currency: b.currency});
+          }
+        });
+      }
+    });
+  };
+  const noteDelivery = () => deliveries.push({ port: fv('port'), location: fv('portLocation'), dateIso: fv('finalETA') || fv('eta') });
+  let currency = (productBlocks[0] && productBlocks[0].currency) || 'USD';
+  if(!invOptIdx){ addRowsForCurrentOption(); noteDelivery(); }
+  else {
+    invOptIdx.forEach((i, n) => withOption(i, (o)=>{
+      if(n === 0) currency = (productBlocks[0] && productBlocks[0].currency) || 'USD';
+      noteDelivery();
+      if(invOptIdx.length > 1){
+        const d = deliveries[deliveries.length-1];
+        const head = optionTitle(o, 'Delivery') + (d.dateIso ? ' — ' + formatDateForQuote(d.dateIso) : '');
+        rows.push({isHeader:true, label: head});
+        productRows.push({isHeader:true, label: head});
+      }
+      addRowsForCurrentOption();
+    }));
+  }
   const total = rows.reduce((sum,r)=> sum + (r.amount||0), 0);
 
   const today = new Date();
-  const deliveryDateIso = fv('finalETA') || fv('eta');
+  // More than one delivery: the last one's date drives the due date (the
+  // supply isn't complete until then).
+  const deliveryDates = deliveries.map(d => d.dateIso).filter(Boolean).sort();
+  const deliveryDateIso = deliveryDates.length ? deliveryDates[deliveryDates.length-1] : '';
+  const multiDelivery = deliveries.length > 1;
+  const deliveryDateText = multiDelivery
+    ? deliveries.map(d => d.dateIso ? formatDateForQuote(d.dateIso) : '(not set)').join('; ')
+    : (deliveryDateIso ? formatDateForQuote(deliveryDateIso) : '');
+  const locationText = deliveries.map(d => [d.port, d.location].filter(Boolean).join(', ')).filter(Boolean).join('; ');
   const dueDateObj = computeDueDate(deliveryDateIso, getPaymentLine(), today);
   const orderRef = fv('orderNumberInvoice') || fv('quoteRef') || '';
   const vesselRef = vesselPaymentReference(resolveVesselId());
@@ -9176,7 +9775,7 @@ function computeInvoiceData(){
   // is addressed to the supplier.
   const customerPoNum = !isCommission ? fv('customerPoNumber') : '';
 
-  return {invType, isCommission, title, vesselName, billLines, rows, productRows, anyExcluded, currency, total, today, deliveryDateIso, dueDateObj, invoiceNumber, customerPoNum};
+  return {invType, isCommission, title, vesselName, billLines, rows, productRows, anyExcluded, currency, total, today, deliveryDateIso, dueDateObj, invoiceNumber, customerPoNum, deliveries, multiDelivery, deliveryDateText, locationText};
 }
 
 function buildInvoicePdfHtml(){
@@ -9185,12 +9784,13 @@ function buildInvoicePdfHtml(){
   const FF = "font-family:'Calibri Light','Calibri','Segoe UI Light','Segoe UI',Arial,sans-serif;";
   const logoSrc = pdfLogoSrc();
   const bank = BANK_DETAILS[currency] || BANK_DETAILS.USD;
-  const locationOfDelivery = [fv('port'), fv('portLocation')].filter(Boolean).join(', ');
+  const locationOfDelivery = inv.locationText;
 
   const th = (text, align) => `<th style="text-align:${align||'left'}; padding:6px 8px; border-bottom:1pt solid #1F064F; font-size:7.5pt; text-transform:uppercase; letter-spacing:0.3pt; color:#1F064F;">${text}</th>`;
   const td = (html, align) => `<td style="text-align:${align||'left'}; padding:5px 8px; border-bottom:0.5pt solid #DAD3C1; font-size:8.5pt; color:#0F2A3F;">${html}</td>`;
 
   const rowsHtml = rows.map(r=>{
+    if(r.isHeader) return `<tr><td colspan="6" style="padding:9px 8px 4px; border-bottom:0.5pt solid #DAD3C1; font-size:8.5pt; font-weight:700; color:#1F064F;">${escHtml(r.label)}</td></tr>`;
     const qtyHtml = r.qty !== null ? formatNumberDisplay(r.qty.toString()) : '';
     const priceHtml = r.excluded ? '<span style="color:#B3492E;">*</span>' : (r.unitPrice !== null ? formatNumberDisplay(r.unitPrice.toFixed(4).replace(/\.?0+$/,'')) : '');
     const amountHtml = r.excluded ? '<span style="color:#B3492E;">excluded *</span>' : (r.amount !== null ? formatNumberDisplay(r.amount.toFixed(2)) : '');
@@ -9244,9 +9844,9 @@ function buildInvoicePdfHtml(){
         ${customerPoNum ? `<div><span class="label">Customer PO Number:</span> ${escHtml(customerPoNum)}</div>` : ''}
         <div><span class="label">Date of Invoice:</span> ${escHtml(formatDateForQuote(isoDate(today)))}</div>
         <div>&nbsp;</div>
-        <div><span class="label">Date of Delivery:</span> ${deliveryDateIso ? escHtml(formatDateForQuote(deliveryDateIso)) : '(not set)'}</div>
+        <div><span class="label">${inv.multiDelivery ? 'Dates of Delivery' : 'Date of Delivery'}:</span> ${escHtml(inv.deliveryDateText || '(not set)')}</div>
         <div><span class="label">Vessel:</span> ${escHtml(vesselName || '(not set)')}</div>
-        <div><span class="label">Location of Delivery:</span> ${escHtml(locationOfDelivery || '(not set)')}</div>
+        <div><span class="label">${inv.multiDelivery ? 'Locations of Delivery' : 'Location of Delivery'}:</span> ${escHtml(locationOfDelivery || '(not set)')}</div>
         <div>&nbsp;</div>
         <div><span class="label">Payment Terms:</span> ${escHtml(getPaymentLine() || '(not set)')}</div>
         <div><span class="label">Payment Due Date:</span> ${escHtml(formatDateForQuote(isoDate(dueDateObj)))}</div>
@@ -9316,8 +9916,13 @@ function buildInvoiceEmailHtml(){
   const detailItems = [];
   if(inv.vesselName) detailItems.push(`<b>Vessel:</b> ${escHtml(inv.vesselName)}`);
   if(inv.customerPoNum) detailItems.push(`<b>Customer PO Number:</b> ${escHtml(inv.customerPoNum)}`);
-  if(fv('port')) detailItems.push(`<b>Port:</b> ${escHtml(fv('port'))}`);
-  if(inv.deliveryDateIso) detailItems.push(`<b>Delivery Date:</b> ${escHtml(formatDateForQuote(inv.deliveryDateIso))}`);
+  if(inv.multiDelivery){
+    inv.deliveries.forEach(d => detailItems.push(`<b>Delivery:</b> ${escHtml([d.port, d.dateIso ? formatDateForQuote(d.dateIso) : ''].filter(Boolean).join(', '))}`));
+  } else {
+    const d0 = inv.deliveries[0] || {};
+    if(d0.port) detailItems.push(`<b>Port:</b> ${escHtml(d0.port)}`);
+    if(inv.deliveryDateIso) detailItems.push(`<b>Delivery Date:</b> ${escHtml(formatDateForQuote(inv.deliveryDateIso))}`);
+  }
   parts.push(ul(detailItems));
   parts.push(blank());
 
@@ -9325,6 +9930,7 @@ function buildInvoiceEmailHtml(){
   // blank line between blocks so multiple products stand out clearly rather
   // than running together in one long list.
   inv.productRows.forEach(r=>{
+    if(r.isHeader){ parts.push(p(`<b>${escHtml(r.label)}</b>`)); return; }
     const items = [`<b>Product:</b> ${escHtml(r.label)}`];
     if(r.qty !== null) items.push(`<b>Quantity:</b> ${escHtml(formatNumberDisplay(r.qty.toString()))} ${escHtml(unitInText(r.unit))}${r.qty === 1 ? '' : 's'}`);
     parts.push(ul(items));
@@ -9373,13 +9979,19 @@ function buildInvoiceEmailPlainText(){
   lines.push(greeting, '', ...hopeAllWellLines(), `Please find attached your ${docNoun} for the following supply:`, '');
   const detailLines = [];
   if(inv.vesselName) detailLines.push('- Vessel: ' + inv.vesselName);
-  if(fv('port')) detailLines.push('- Port: ' + fv('port'));
-  if(inv.deliveryDateIso) detailLines.push('- Delivery Date: ' + formatDateForQuote(inv.deliveryDateIso));
+  if(inv.multiDelivery){
+    inv.deliveries.forEach(d => detailLines.push('- Delivery: ' + [d.port, d.dateIso ? formatDateForQuote(d.dateIso) : ''].filter(Boolean).join(', ')));
+  } else {
+    const d0 = inv.deliveries[0] || {};
+    if(d0.port) detailLines.push('- Port: ' + d0.port);
+    if(inv.deliveryDateIso) detailLines.push('- Delivery Date: ' + formatDateForQuote(inv.deliveryDateIso));
+  }
   lines.push(...detailLines, '');
 
   // Each product gets its own block with a blank line after it, same
   // prominence as the rich HTML version.
   inv.productRows.forEach(r=>{
+    if(r.isHeader){ lines.push(r.label.toUpperCase() + ':'); return; }
     lines.push('- Product: ' + r.label);
     if(r.qty !== null) lines.push('- Quantity: ' + formatNumberDisplay(r.qty.toString()) + ' ' + unitInText(r.unit) + (r.qty === 1 ? '' : 's'));
     lines.push('');
@@ -9419,7 +10031,10 @@ function renderInvoiceEmailPreview(){
 // entered; otherwise alerts naming the product(s) still missing one and
 // returns false, so the caller can bail out before generating anything.
 function validateFinalQuantitiesForInvoice(){
-  const missing = productBlocks.filter(b => b.quantityRange && parseNum(b.finalQuantity) === null);
+  // Multi-port: every option going on the invoice.
+  const idx = getInvoiceType() === 'commission' ? null : docOptionIndices('nominated');
+  const blocksToCheck = idx ? [].concat(...idx.map(i => withOption(i, ()=> productBlocks.slice()))) : productBlocks;
+  const missing = blocksToCheck.filter(b => b.quantityRange && parseNum(b.finalQuantity) === null);
   if(missing.length){
     const names = missing.map(b => { const d = productBlockText(b); return d.isOther ? (d.name || 'Other Product') : (d.grade || 'Product'); });
     alert('Enter the actual final quantity before generating an invoice for: ' + names.join(', ') + ' (quantity was entered as a range on the Order page).');
@@ -9531,60 +10146,127 @@ async function openInvoicePdf(btnEl){
 // The supplier's own invoice (PDF or a photo/scan of it) alongside their
 // invoice number - requires a real saved order, since the storage path is
 // keyed to the order id, same constraint as the vessel documents feature.
-function renderSupplierInvoiceFileSection(){
-  const container = document.getElementById('supplierInvoiceFileSection');
-  if(!container) return;
-  if(!isRealUuid(currentOrderDbId)){ container.innerHTML = '<div class="hint">Save this order first to attach the supplier\'s invoice.</div>'; return; }
-  if(!window.TS || !window.TS.uploadSupplierInvoiceFile){ container.innerHTML = '<div class="hint">Needs the database connection \u2014 not available right now.</div>'; return; }
-  const inputId = 'supplierInvoiceFileInput';
-  const hasFile = !!currentSupplierInvoiceFilePath;
-  const fileLinkHtml = hasFile
-    ? `<div style="font-size:12.5px; margin-bottom:4px;"><a href="#" onclick="openSupplierInvoiceFileLink(); return false;">\ud83d\udcce View supplier's invoice</a></div>`
-    : '<div class="hint" style="margin-bottom:4px;">Not attached yet.</div>';
-  container.innerHTML = `<div class="file-drop-zone" data-drop-input="${inputId}">${fileLinkHtml}
-    <input type="file" id="${inputId}" accept=".pdf,image/*" style="display:none;" onchange="uploadSupplierInvoiceFileHandler(this)">
-    <button type="button" class="btn-ghost btn-sm" onclick="document.getElementById('${inputId}').click()">${hasFile ? 'Replace' : 'Add'} PDF or image</button>
-    ${hasFile ? `<button type="button" class="btn-ghost btn-sm" onclick="removeSupplierInvoiceFileHandler()">Remove</button>` : ''} <span class="drop-hint">or drag a file here</span></div>`;
+// The supplier's invoice and the BDN (bunker delivery note) - a PDF or a
+// photo/scan of each. Both need a saved order, since the storage path is
+// keyed to its id. Single-port orders keep the supplier invoice in the
+// orders table's own column (as always) and the BDN in the saved details;
+// multi-port orders keep one of each per supply option, in that option's
+// saved record.
+const ORDER_FILE_KINDS = {
+  supplierInvoice: { label: "supplier's invoice", sectionId: 'supplierInvoiceFileSection', inputId: 'supplierInvoiceFileInput', optionField: 'supplierInvoiceFilePath', fileStem: 'supplier-invoice' },
+  bdn:             { label: 'BDN',                sectionId: 'bdnFileSection',             inputId: 'bdnFileInput',             optionField: 'bdnFilePath',             fileStem: 'bdn' }
+};
+function getOrderFilePath(kind){
+  const o = activeOption();
+  if(o) return o[ORDER_FILE_KINDS[kind].optionField] || null;
+  return kind === 'bdn' ? currentBdnFilePath : currentSupplierInvoiceFilePath;
 }
-async function openSupplierInvoiceFileLink(){
-  if(!currentSupplierInvoiceFilePath || !window.TS || !window.TS.getSupplierInvoiceFileUrl) return;
+function setOrderFilePath(kind, path){
+  const o = activeOption();
+  if(o){ o[ORDER_FILE_KINDS[kind].optionField] = path; return; }
+  if(kind === 'bdn') currentBdnFilePath = path;
+  else { currentSupplierInvoiceFilePath = path; currentSupplierInvoiceFileUploadedAt = path ? new Date().toISOString() : null; }
+}
+function renderOrderFileSection(kind){
+  const k = ORDER_FILE_KINDS[kind];
+  const container = document.getElementById(k.sectionId);
+  if(!container) return;
+  if(!isRealUuid(currentOrderDbId)){ container.innerHTML = `<div class="hint">Save this order first to attach the ${k.label}.</div>`; return; }
+  if(!window.TS || !window.TS.getClient){ container.innerHTML = '<div class="hint">Needs the database connection — not available right now.</div>'; return; }
+  const hasFile = !!getOrderFilePath(kind);
+  const o = activeOption();
+  const forWhat = o ? ` for ${optionTitle(o)}` : '';
+  const fileLinkHtml = hasFile
+    ? `<div style="font-size:12.5px; margin-bottom:4px;"><a href="#" onclick="openOrderFileLink('${kind}'); return false;">📎 View ${escHtml(k.label)}${escHtml(forWhat)}</a></div>`
+    : `<div class="hint" style="margin-bottom:4px;">Not attached yet${escHtml(forWhat)}.</div>`;
+  container.innerHTML = `<div class="file-drop-zone" data-drop-input="${k.inputId}">${fileLinkHtml}
+    <input type="file" id="${k.inputId}" accept=".pdf,image/*" style="display:none;" onchange="uploadOrderFileHandler('${kind}', this)">
+    <button type="button" class="btn-ghost btn-sm" onclick="document.getElementById('${k.inputId}').click()">${hasFile ? 'Replace' : 'Add'} PDF or image</button>
+    ${hasFile ? `<button type="button" class="btn-ghost btn-sm" onclick="removeOrderFileHandler('${kind}')">Remove</button>` : ''} <span class="drop-hint">or drag a file here</span></div>`;
+}
+function renderSupplierInvoiceFileSection(){ renderOrderFileSection('supplierInvoice'); }
+function renderBdnFileSection(){ renderOrderFileSection('bdn'); }
+async function openOrderFileLink(kind){
+  const path = getOrderFilePath(kind);
+  if(!path || !window.TS || !window.TS.getClient) return;
   try{
-    const url = await window.TS.getSupplierInvoiceFileUrl(currentSupplierInvoiceFilePath);
-    window.open(url, '_blank');
+    const { data, error } = await window.TS.getClient().storage.from('invoices').createSignedUrl(path, 3600);
+    if(error) throw error;
+    window.open(data.signedUrl, '_blank');
   }catch(e){
-    console.error('TS: could not open supplier invoice file', e);
-    alert('Could not open the supplier\'s invoice right now.');
+    console.error('TS: could not open order file', e);
+    alert('Could not open the ' + ORDER_FILE_KINDS[kind].label + ' right now.');
   }
 }
-async function uploadSupplierInvoiceFileHandler(inputEl){
+// Writes just this file's link into the saved order, so attaching a file
+// doesn't also save whatever else is being edited. If the order had no
+// other unsaved changes, it stays "saved".
+function orderIsSavedAsIs(){
+  return lastSavedStateJson !== null && stateForComparison(collectQuoteState()) === lastSavedStateJson;
+}
+async function persistOrderFilePathToDetails(kind, path, wasClean, o){
+  const client = window.TS.getClient();
+  if(!o && kind === 'supplierInvoice'){
+    const { error } = await client.from('orders').update({
+      supplier_invoice_file_path: path || null, supplier_invoice_file_uploaded_at: path ? new Date().toISOString() : null
+    }).eq('id', currentOrderDbId);
+    if(error) throw error;
+  } else {
+    const { data, error } = await client.from('orders').select('details').eq('id', currentOrderDbId).single();
+    if(error) throw error;
+    const details = data.details || {};
+    if(o){
+      const saved = (details.supplyOptions || []).find(x => x.key === o.key);
+      // An option not saved yet picks up its file link with the next save.
+      if(saved) saved[ORDER_FILE_KINDS[kind].optionField] = path || null;
+      else return;
+    } else {
+      details.bdnFilePath = path || null;
+    }
+    const { error: upErr } = await client.from('orders').update({ details }).eq('id', currentOrderDbId);
+    if(upErr) throw upErr;
+  }
+  if(wasClean){ lastSavedStateJson = stateForComparison(collectQuoteState()); orderIsDirty = false; updateSaveBar(); }
+}
+async function uploadOrderFileHandler(kind, inputEl){
+  const k = ORDER_FILE_KINDS[kind];
   const file = inputEl.files && inputEl.files[0];
   if(!file) return;
-  if(!isRealUuid(currentOrderDbId) || !window.TS || !window.TS.uploadSupplierInvoiceFile){ alert('Save this order first, then add the supplier\'s invoice.'); inputEl.value = ''; return; }
+  if(!isRealUuid(currentOrderDbId) || !window.TS || !window.TS.getClient){ alert('Save this order first, then add the ' + k.label + '.'); inputEl.value = ''; return; }
+  const o = activeOption();
+  const wasClean = orderIsSavedAsIs();
   try{
-    const base64 = await blobToBase64(file);
     const extension = (file.name.split('.').pop() || 'pdf').toLowerCase().replace(/[^a-z0-9]/g,'') || 'pdf';
-    const path = await window.TS.uploadSupplierInvoiceFile(currentOrderDbId, base64, file.type || 'application/octet-stream', extension);
-    currentSupplierInvoiceFilePath = path;
-    currentSupplierInvoiceFileUploadedAt = new Date().toISOString();
-    renderSupplierInvoiceFileSection();
+    const path = currentOrderDbId + '/' + (o ? 'option-' + o.key + '/' : '') + k.fileStem + '.' + extension;
+    const { error } = await window.TS.getClient().storage.from('invoices').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: true });
+    if(error) throw error;
+    // The option on screen may have changed while uploading - put the link
+    // on the option it was uploaded for.
+    const prevIdx = activeOptionIdx;
+    if(o && supplyOptions[activeOptionIdx] !== o){ o[k.optionField] = path; }
+    else setOrderFilePath(kind, path);
+    await persistOrderFilePathToDetails(kind, path, wasClean, o).catch(e => console.error('TS: could not record the file link', e));
+    if(prevIdx === activeOptionIdx) renderOrderFileSection(kind);
   }catch(e){
-    console.error('TS: supplier invoice file upload failed', e);
-    alert('Could not upload the supplier\'s invoice: ' + (e && e.message ? e.message : 'unknown error'));
+    console.error('TS: order file upload failed', e);
+    alert('Could not upload the ' + k.label + ': ' + (e && e.message ? e.message : 'unknown error'));
   }finally{
     inputEl.value = '';
   }
 }
-async function removeSupplierInvoiceFileHandler(){
-  if(!confirm('Remove the attached copy of the supplier\'s invoice?')) return;
-  if(!isRealUuid(currentOrderDbId) || !window.TS || !window.TS.removeSupplierInvoiceFile) return;
+async function removeOrderFileHandler(kind){
+  const k = ORDER_FILE_KINDS[kind];
+  if(!confirm('Remove the attached ' + k.label + '?')) return;
+  if(!isRealUuid(currentOrderDbId) || !window.TS || !window.TS.getClient) return;
   try{
-    await window.TS.removeSupplierInvoiceFile(currentOrderDbId);
-    currentSupplierInvoiceFilePath = null;
-    currentSupplierInvoiceFileUploadedAt = null;
-    renderSupplierInvoiceFileSection();
+    const wasClean = orderIsSavedAsIs();
+    const o = activeOption();
+    setOrderFilePath(kind, null);
+    await persistOrderFilePathToDetails(kind, null, wasClean, o);
+    renderOrderFileSection(kind);
   }catch(e){
-    console.error('TS: could not remove supplier invoice file', e);
-    alert('Could not remove the supplier\'s invoice right now.');
+    console.error('TS: could not remove order file', e);
+    alert('Could not remove the ' + k.label + ' right now.');
   }
 }
 function renderInvoicePreviewOnly(){
@@ -9594,12 +10276,17 @@ function renderInvoicePreviewOnly(){
   renderInvoiceEmailPreview();
   renderMissingDataWarning('invoice');
   renderSupplierInvoiceFileSection();
+  renderBdnFileSection();
+  // Multi-port: the per-option parts of this page say which option they're for.
+  const ao = isMultiPort() ? supplyOptions[activeOptionIdx] : null;
+  const invLegend = document.getElementById('supplierInvoiceLegend');
+  if(invLegend) invLegend.textContent = ao ? `Supplier's invoice & BDN — ${optionLabel(ao)}${ao.supplierName ? ' (' + ao.supplierName + ')' : ''}` : "Supplier's invoice & BDN";
   const el = document.getElementById('invoiceSummaryPreview');
   if(!el) return;
   const invType = getInvoiceType();
   const title = invType === 'proforma' ? 'Proforma Invoice' : invType === 'commission' ? 'Commission Invoice' : 'Invoice';
   const rows = [];
-  productBlocks.forEach(b=>{
+  const addQtyRows = () => productBlocks.forEach(b=>{
     const d = productBlockText(b);
     const label = d.isOther ? (d.name||'Other Product') : (d.grade||'Product');
     const finalQty = b.finalQuantity || b.quantity;
@@ -9607,6 +10294,14 @@ function renderInvoicePreviewOnly(){
     if(b.finalBuySplit && b.finalBuyQuantity) line += ` sell-side / ${formatNumberDisplay(b.finalBuyQuantity)} ${b.unit} buy-side`;
     rows.push(`<div class="pb-summary-row"><span class="pb-summary-label">${escHtml(label)}:</span> ${escHtml(line)}</div>`);
   });
+  const invIdx = invType === 'commission' ? null : docOptionIndices('nominated');
+  if(!invIdx) addQtyRows();
+  else invIdx.forEach(i => withOption(i, (o)=>{
+    const dateIso = fv('finalETA') || fv('eta');
+    rows.push(`<div class="pb-summary-row" style="margin-top:6px;"><b>${escHtml(optionTitle(o, 'Delivery'))}</b>${dateIso ? ' — ' + escHtml(formatDateForQuote(dateIso)) : ''}${i===activeOptionIdx ? '' : ` <a href="javascript:void(0)" onclick="switchToOption(${i})">edit</a>`}</div>`);
+    addQtyRows();
+  }));
+  if(isMultiPort() && !nominatedOptionIndices().length) rows.unshift(`<div class="pb-summary-row" style="color:#B3492E;">No supply option has been nominated yet — tick the option(s) on the Nominate page. Showing the one on screen.</div>`);
   const adjAmount = fv('costAdjustmentAmount');
   const adjHtml = adjAmount ? `<div class="pb-summary-row"><span class="pb-summary-label">Purchase adjustment:</span> ${escHtml(fv('costAdjustmentCurrency'))} ${escHtml(adjAmount)} (${escHtml(fv('costAdjustmentDescription')||'no description')})</div>` : '';
   el.innerHTML = `<div class="pb-summary"><div class="pb-summary-title">${escHtml(title)} — will use these final quantities</div>${rows.join('')}${adjHtml}</div>`;
@@ -10023,7 +10718,7 @@ function toggleEtaRange(checked){
 function getEtaDisplayText(){
   const start = fv('eta');
   if(!start) return '';
-  const rangeOn = document.getElementById('etaRangeMode') && document.getElementById('etaRangeMode').checked;
+  const rangeOn = fvOverride ? !!fvOverride.etaRangeMode : (document.getElementById('etaRangeMode') && document.getElementById('etaRangeMode').checked);
   const end = fv('etaTo');
   if(!rangeOn || !end) return formatDateForQuote(start);
   const [sy,sm,sd] = start.split('-').map(Number);
@@ -10102,7 +10797,13 @@ function applyFormattingOptions(html, checkboxPrefix){
 function escAttr(s){ return escHtml(s).replace(/"/g,'&quot;'); }
 
 /* ===================== RENDER PREVIEW ===================== */
-function fv(id){ const el=document.getElementById(id); return el?el.value.trim():''; }
+// While a multi-port document renders an option other than the one on
+// screen, that option's own values stand in for its form fields (see
+// withOption()).
+function fv(id){
+  if(fvOverride && Object.prototype.hasOwnProperty.call(fvOverride, id)) return fvOverride[id];
+  const el=document.getElementById(id); return el?el.value.trim():'';
+}
 // Shared by Supply and Customer Confirmation's email/PDF output — both pages'
 // agent fields are cross-synced to the same value, so either can be read.
 // Returns null when no agent name has been entered (the field is optional).
@@ -10282,8 +10983,9 @@ function renderTradeSummaryBar(){
   const items = [];
   if(orderNum) items.push(['Order', orderNum]);
   if(vessel) items.push(['Vessel', vessel]);
-  if(port) items.push(['Port', port]);
-  if(eta) items.push(['ETA', eta]);
+  // Multi-port: ports and ETAs are on the option tabs just below.
+  if(port && !isMultiPort()) items.push(['Port', port]);
+  if(eta && !isMultiPort()) items.push(['ETA', eta]);
 
   // Status always has a value (defaults to "Enquiry"), so the bar is now
   // always visible from the moment a new order starts, not just once other
@@ -10377,6 +11079,7 @@ async function pickManualStatus(status){
 function render(){
   renderVesselMetaLine();
   renderTradeSummaryBar();
+  renderMultiPortUi();
   renderMissingDataWarning('quote');
   // The preview renders the exact same markup buildEmailHtml() produces for the
   // Outlook copy — not a second, separately-styled version. Two parallel HTML
@@ -10443,68 +11146,77 @@ function buildPlainText(){
     lines.push('');
   }
 
-  lines.push('Supply Details:');
-  if(fv('port')) lines.push('- Port: ' + fv('port'));
-  if(fv('portLocation')) lines.push('- Location: ' + fv('portLocation'));
-  if(fv('eta')) lines.push('- ETA: ' + getEtaDisplayText());
-  if(fv('deliveryTime')) lines.push('- Time of Delivery: ' + fv('deliveryTime'));
-  lines.push('');
+  // Per supply option on a multi-port order (see quote email).
+  const quotePlainSection = () => {
+    lines.push('Supply Details:');
+    if(fv('port')) lines.push('- Port: ' + fv('port'));
+    if(fv('portLocation')) lines.push('- Location: ' + fv('portLocation'));
+    if(fv('eta')) lines.push('- ETA: ' + getEtaDisplayText());
+    if(fv('deliveryTime')) lines.push('- Time of Delivery: ' + fv('deliveryTime'));
+    lines.push('');
 
-  productBlocks.forEach((b, idx)=>{
-    const d = productBlockText(b);
-    if(d.isOther){
-      lines.push((d.name||'Other Product')+':');
-      if(d.quantity) lines.push('- Quantity: ' + formatNumberDisplay(d.quantity) + ' ' + d.unit);
-      d.specs.forEach(([k,v])=>lines.push('- '+k+': '+v));
-      if(d.specsAttached) lines.push('- specifications attached');
-      if(d.sellingPrice) lines.push('PRICE: ' + d.currency + ' ' + formatNumberDisplay(d.sellingPrice) + ' per ' + unitInText(d.sellingPriceUnit));
-      d.fees.forEach(f=>{ const t = feeDisplayText(f, d.currency); if(t) lines.push('- '+t); });
-      lines.push('');
-    } else {
-      lines.push((d.grade || 'Product') + ':');
-      if(d.quantity){
-        let q = formatNumberDisplay(d.quantity)+' '+d.unit;
-        if(d.tolerance) q += ' (+/- '+d.tolerance+'%)';
-        lines.push('- Quantity: ' + q);
-      }
-      if(d.delivery){
-        let dl = d.delivery;
-        if(d.mastersReq) dl += " (to master's requirements)";
-        lines.push('- Delivery method: ' + dl);
-      }
-      d.specs.forEach(([k,v])=>lines.push('- '+k+': '+v));
-      if(d.specsAttached) lines.push('- specifications attached');
-      if(d.sellingPrice){
-        let priceLine = 'PRICE: ' + d.currency + ' ' + formatNumberDisplay(d.sellingPrice) + ' per ' + unitInText(d.sellingPriceUnit);
-        if(d.sellingPriceDelivered) priceLine += ' delivered';
-        lines.push(priceLine);
-      }
-      d.fees.forEach(f=>{ const t = feeDisplayText(f, d.currency); if(t) lines.push('- '+t); });
-      lines.push('');
-    }
-  });
-
-  if(document.getElementById('showOrderTotal').checked){
-    const totalData = formatOrderTotalLine();
-    if(totalData){
-      lines.push('Summary:');
-      buildOrderSummaryRows().forEach(r=>{
-        const prefix = r.indent ? '  - ' : '- ';
-        let line = prefix + r.label;
-        if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+r.unit : '');
-        if(r.sellingPrice){
-          line += ' @ ' + formatNumberDisplay(r.sellingPrice);
-          if(r.sellingPriceUnit && r.sellingPriceUnit !== r.unit) line += ' per ' + unitInText(r.sellingPriceUnit);
+    productBlocks.forEach((b, idx)=>{
+      const d = productBlockText(b);
+      if(d.isOther){
+        lines.push((d.name||'Other Product')+':');
+        if(d.quantity) lines.push('- Quantity: ' + formatNumberDisplay(d.quantity) + ' ' + d.unit);
+        d.specs.forEach(([k,v])=>lines.push('- '+k+': '+v));
+        if(d.specsAttached) lines.push('- specifications attached');
+        if(d.sellingPrice) lines.push('PRICE: ' + d.currency + ' ' + formatNumberDisplay(d.sellingPrice) + ' per ' + unitInText(d.sellingPriceUnit));
+        d.fees.forEach(f=>{ const t = feeDisplayText(f, d.currency); if(t) lines.push('- '+t); });
+        lines.push('');
+      } else {
+        lines.push((d.grade || 'Product') + ':');
+        if(d.quantity){
+          let q = formatNumberDisplay(d.quantity)+' '+d.unit;
+          if(d.tolerance) q += ' (+/- '+d.tolerance+'%)';
+          lines.push('- Quantity: ' + q);
         }
-        if(r.excluded) line += ' = (cannot calculate *)';
-        else if(r.sellingSubTotal !== null) line += ' = ' + r.currency + ' ' + formatNumberDisplay(r.sellingSubTotal.toFixed(2));
-        lines.push(line);
-      });
-      lines.push('Estimated Total: ' + totalData.line);
-      if(totalData.hasExcluded) lines.push('* Excludes item(s) where the price and quantity units could not be converted against each other.');
-      lines.push('');
+        if(d.delivery){
+          let dl = d.delivery;
+          if(d.mastersReq) dl += " (to master's requirements)";
+          lines.push('- Delivery method: ' + dl);
+        }
+        d.specs.forEach(([k,v])=>lines.push('- '+k+': '+v));
+        if(d.specsAttached) lines.push('- specifications attached');
+        if(d.sellingPrice){
+          let priceLine = 'PRICE: ' + d.currency + ' ' + formatNumberDisplay(d.sellingPrice) + ' per ' + unitInText(d.sellingPriceUnit);
+          if(d.sellingPriceDelivered) priceLine += ' delivered';
+          lines.push(priceLine);
+        }
+        d.fees.forEach(f=>{ const t = feeDisplayText(f, d.currency); if(t) lines.push('- '+t); });
+        lines.push('');
+      }
+    });
+
+    if(document.getElementById('showOrderTotal').checked){
+      const totalData = formatOrderTotalLine();
+      if(totalData){
+        lines.push('Summary:');
+        buildOrderSummaryRows().forEach(r=>{
+          const prefix = r.indent ? '  - ' : '- ';
+          let line = prefix + r.label;
+          if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+r.unit : '');
+          if(r.sellingPrice){
+            line += ' @ ' + formatNumberDisplay(r.sellingPrice);
+            if(r.sellingPriceUnit && r.sellingPriceUnit !== r.unit) line += ' per ' + unitInText(r.sellingPriceUnit);
+          }
+          if(r.excluded) line += ' = (cannot calculate *)';
+          else if(r.sellingSubTotal !== null) line += ' = ' + r.currency + ' ' + formatNumberDisplay(r.sellingSubTotal.toFixed(2));
+          lines.push(line);
+        });
+        lines.push('Estimated Total: ' + totalData.line);
+        if(totalData.hasExcluded) lines.push('* Excludes item(s) where the price and quantity units could not be converted against each other.');
+        lines.push('');
+      }
     }
-  }
+  };
+  const quotePlainSectionIdx = docOptionIndices('all');
+  if(!quotePlainSectionIdx) quotePlainSection();
+  else quotePlainSectionIdx.forEach(i => withOption(i, (o)=>{
+    if(quotePlainSectionIdx.length > 1) lines.push(('=== ' + optionTitle(o) + ' ===').toUpperCase(), '');
+    quotePlainSection();
+  }));
 
   if(fv('taxStatus')){
     lines.push('Tax Status: ' + fv('taxStatus'));
@@ -10547,6 +11259,10 @@ function buildPlainText(){
   return lines.join('\n');
 }
 
+// Heading that opens each supply option's block in a multi-port email.
+function optionHeadingEmailHtml(text, FF){
+  return `<p class="email-heading" style="${FF} font-size:13pt; font-weight:bold; color:#1F064F; margin:0 0 4pt 0; mso-margin-top-alt:0; mso-margin-bottom-alt:4pt; border-bottom:1pt solid #D98A2C; padding-bottom:2pt;">${escHtml(text)}</p>`;
+}
 /* ===================== OUTLOOK-SAFE EMAIL HTML ===================== */
 /* Outlook desktop renders pasted HTML through Word's engine: it ignores <style> blocks,
    CSS classes, CSS variables, and flexbox/grid. Every style must be written inline, in
@@ -10597,69 +11313,79 @@ function buildEmailHtml(){
     parts.push(blank());
   }
 
-  // Supply details
-  const supplyItems = [];
-  if(fv('port')) supplyItems.push(`<b>Port:</b> ${escHtml(fv('port'))}`);
-  if(fv('portLocation')) supplyItems.push(`<b>Location:</b> ${escHtml(fv('portLocation'))}`);
-  if(fv('eta')) supplyItems.push(`<b>ETA:</b> ${escHtml(getEtaDisplayText())}`);
-  if(fv('deliveryTime')) supplyItems.push(`<b>Time of Delivery:</b> ${escHtml(fv('deliveryTime'))}`);
-  if(supplyItems.length){
-    parts.push(heading('Supply details'));
-    parts.push(ul(supplyItems));
-    parts.push(blank());
-  }
-
-  // Products
-  productBlocks.forEach((b, idx)=>{
-    const d = productBlockText(b);
-    if(d.isOther){
-      parts.push(heading(d.name || 'Other Product'));
-      const items = [];
-      if(d.quantity) items.push(`<b>Quantity:</b> ${escHtml(formatNumberDisplay(d.quantity))} ${escHtml(d.unit)}`);
-      if(d.specs.length) d.specs.forEach(([k,v])=> items.push(`<b>${escHtml(k)}:</b> ${escHtml(v)}`));
-      if(d.specsAttached) items.push(`<i>specifications attached</i>`);
-      if(d.sellingPrice) items.push(`<b>PRICE:</b> ${escHtml(d.currency)} ${escHtml(formatNumberDisplay(d.sellingPrice))} per ${escHtml(unitInText(d.sellingPriceUnit))}`);
-      parts.push(ul(items));
-      if(d.fees.length) parts.push(ul(d.fees.map(f=>escHtml(feeDisplayText(f, d.currency))).filter(Boolean)));
-      parts.push(blank());
-    } else {
-      parts.push(heading(d.grade || 'Product'));
-      const items = [];
-      if(d.quantity){
-        let qtyLine = `${formatNumberDisplay(d.quantity)} ${d.unit}`;
-        if(d.tolerance) qtyLine += ` (+/- ${d.tolerance}%)`;
-        items.push(`<b>Quantity:</b> ${escHtml(qtyLine)}`);
-      }
-      if(d.delivery){
-        let delLine = d.delivery;
-        if(d.mastersReq) delLine += " (to master's requirements)";
-        items.push(`<b>Delivery method:</b> ${escHtml(delLine)}`);
-      }
-      if(d.specs.length) d.specs.forEach(([k,v])=> items.push(`<b>${escHtml(k)}:</b> ${escHtml(v)}`));
-      if(d.specsAttached) items.push(`<i>specifications attached</i>`);
-      if(d.sellingPrice){
-        let priceLine = `${escHtml(d.currency)} ${escHtml(formatNumberDisplay(d.sellingPrice))} per ${escHtml(unitInText(d.sellingPriceUnit))}`;
-        if(d.sellingPriceDelivered) priceLine += ' delivered';
-        items.push(`<b>PRICE:</b> ${priceLine}`);
-      }
-      parts.push(ul(items));
-      if(d.fees.length) parts.push(ul(d.fees.map(f=>escHtml(feeDisplayText(f, d.currency))).filter(Boolean)));
+  // Everything from here to the order total is per supply option on a
+  // multi-port order - each option gets its own block and own total.
+  const quoteOptionSection = () => {
+    // Supply details
+    const supplyItems = [];
+    if(fv('port')) supplyItems.push(`<b>Port:</b> ${escHtml(fv('port'))}`);
+    if(fv('portLocation')) supplyItems.push(`<b>Location:</b> ${escHtml(fv('portLocation'))}`);
+    if(fv('eta')) supplyItems.push(`<b>ETA:</b> ${escHtml(getEtaDisplayText())}`);
+    if(fv('deliveryTime')) supplyItems.push(`<b>Time of Delivery:</b> ${escHtml(fv('deliveryTime'))}`);
+    if(supplyItems.length){
+      parts.push(heading('Supply details'));
+      parts.push(ul(supplyItems));
       parts.push(blank());
     }
-  });
 
-  // Order total
-  if(document.getElementById('showOrderTotal').checked){
-    const totalData = formatOrderTotalLine();
-    if(totalData){
-      parts.push(heading('Summary'));
-      parts.push(buildOrderSummaryTableHtml(undefined, true));
-      if(totalData.hasExcluded){
-        parts.push(p('<i>* Excludes item(s) where the price and quantity units could not be converted against each other \u2014 add a conversion factor above to include them.</i>', 4));
+    // Products
+    productBlocks.forEach((b, idx)=>{
+      const d = productBlockText(b);
+      if(d.isOther){
+        parts.push(heading(d.name || 'Other Product'));
+        const items = [];
+        if(d.quantity) items.push(`<b>Quantity:</b> ${escHtml(formatNumberDisplay(d.quantity))} ${escHtml(d.unit)}`);
+        if(d.specs.length) d.specs.forEach(([k,v])=> items.push(`<b>${escHtml(k)}:</b> ${escHtml(v)}`));
+        if(d.specsAttached) items.push(`<i>specifications attached</i>`);
+        if(d.sellingPrice) items.push(`<b>PRICE:</b> ${escHtml(d.currency)} ${escHtml(formatNumberDisplay(d.sellingPrice))} per ${escHtml(unitInText(d.sellingPriceUnit))}`);
+        parts.push(ul(items));
+        if(d.fees.length) parts.push(ul(d.fees.map(f=>escHtml(feeDisplayText(f, d.currency))).filter(Boolean)));
+        parts.push(blank());
+      } else {
+        parts.push(heading(d.grade || 'Product'));
+        const items = [];
+        if(d.quantity){
+          let qtyLine = `${formatNumberDisplay(d.quantity)} ${d.unit}`;
+          if(d.tolerance) qtyLine += ` (+/- ${d.tolerance}%)`;
+          items.push(`<b>Quantity:</b> ${escHtml(qtyLine)}`);
+        }
+        if(d.delivery){
+          let delLine = d.delivery;
+          if(d.mastersReq) delLine += " (to master's requirements)";
+          items.push(`<b>Delivery method:</b> ${escHtml(delLine)}`);
+        }
+        if(d.specs.length) d.specs.forEach(([k,v])=> items.push(`<b>${escHtml(k)}:</b> ${escHtml(v)}`));
+        if(d.specsAttached) items.push(`<i>specifications attached</i>`);
+        if(d.sellingPrice){
+          let priceLine = `${escHtml(d.currency)} ${escHtml(formatNumberDisplay(d.sellingPrice))} per ${escHtml(unitInText(d.sellingPriceUnit))}`;
+          if(d.sellingPriceDelivered) priceLine += ' delivered';
+          items.push(`<b>PRICE:</b> ${priceLine}`);
+        }
+        parts.push(ul(items));
+        if(d.fees.length) parts.push(ul(d.fees.map(f=>escHtml(feeDisplayText(f, d.currency))).filter(Boolean)));
+        parts.push(blank());
       }
-      parts.push(blank());
+    });
+
+    // Order total
+    if(document.getElementById('showOrderTotal').checked){
+      const totalData = formatOrderTotalLine();
+      if(totalData){
+        parts.push(heading('Summary'));
+        parts.push(buildOrderSummaryTableHtml(undefined, true));
+        if(totalData.hasExcluded){
+          parts.push(p('<i>* Excludes item(s) where the price and quantity units could not be converted against each other \u2014 add a conversion factor above to include them.</i>', 4));
+        }
+        parts.push(blank());
+      }
     }
-  }
+  };
+  const quoteOptIdx = docOptionIndices('all');
+  if(!quoteOptIdx) quoteOptionSection();
+  else quoteOptIdx.forEach(i => withOption(i, (o)=>{
+    parts.push(optionHeadingEmailHtml(optionTitle(o), FF));
+    quoteOptionSection();
+  }));
 
   // Tax status - a note under the pricing, shown whenever it's set
   if(fv('taxStatus')){
@@ -11314,58 +12040,71 @@ function buildCustomerEmailHtml(){
     parts.push(blank());
   }
 
-  const deliveryItems = [];
-  if(fv('port')) deliveryItems.push(`<b>Port:</b> ${escHtml(fv('port'))}`);
-  if(fv('portLocation')) deliveryItems.push(`<b>Location:</b> ${escHtml(fv('portLocation'))}`);
-  if(fv('eta')) deliveryItems.push(`<b>ETA:</b> ${escHtml(getEtaDisplayText())}`);
-  if(fv('deliveryTime')) deliveryItems.push(`<b>Time of Delivery:</b> ${escHtml(fv('deliveryTime'))}`);
-  if(deliveryItems.length){
-    parts.push(heading('Delivery Details'));
-    parts.push(ul(deliveryItems));
-    parts.push(blank());
-  }
-
-  productBlocks.forEach(b=>{
-    const d = productBlockText(b);
-    const label = d.isOther ? (d.name||'Other Product') : (d.grade||'Product');
-    parts.push(heading(label));
-    const items = [];
-    if(!d.isOther){
-      if(d.quantity){
-        let q = `${formatNumberDisplay(d.quantity)} ${d.unit}`;
-        if(d.tolerance) q += ` (+/- ${d.tolerance}%)`;
-        items.push(`<b>Quantity:</b> ${escHtml(q)}`);
-      }
-      if(d.delivery){
-        let dl = d.delivery;
-        if(d.mastersReq) dl += " (to master's requirements)";
-        items.push(`<b>Delivery method:</b> ${escHtml(dl)}`);
-      }
-      if(d.specs.length) d.specs.forEach(([k,v])=> items.push(`<b>${escHtml(k)}:</b> ${escHtml(v)}`));
-    } else {
-      if(d.quantity) items.push(`<b>Quantity:</b> ${escHtml(formatNumberDisplay(d.quantity))} ${escHtml(d.unit)}`);
-      if(d.specs.length) d.specs.forEach(([k,v])=> items.push(`<b>${escHtml(k)}:</b> ${escHtml(v)}`));
-    }
-    if(d.sellingPrice){
-      let priceLine = `${escHtml(d.currency)} ${escHtml(formatNumberDisplay(d.sellingPrice))} per ${escHtml(unitInText(d.sellingPriceUnit))}`;
-      if(d.sellingPriceDelivered) priceLine += ' delivered';
-      items.push(`<b>PRICE:</b> ${priceLine}`);
-    }
-    parts.push(ul(items));
-    if(d.fees.length) parts.push(ul(d.fees.map(f=>escHtml(feeDisplayText(f, d.currency))).filter(Boolean)));
-    parts.push(blank());
-  });
-
-  const custTotalToggle = document.getElementById('showCustomerOrderTotal');
-  if(custTotalToggle && custTotalToggle.checked){
-    const tableHtml = buildOrderSummaryTableHtml('selling', true);
-    if(tableHtml){
-      parts.push(heading('Order summary'));
-      parts.push(tableHtml);
+  // Per supply option on a multi-port order - the nominated options.
+  const custHtmlSection = () => {
+    const deliveryItems = [];
+    if(fv('port')) deliveryItems.push(`<b>Port:</b> ${escHtml(fv('port'))}`);
+    if(fv('portLocation')) deliveryItems.push(`<b>Location:</b> ${escHtml(fv('portLocation'))}`);
+    if(fv('eta')) deliveryItems.push(`<b>ETA:</b> ${escHtml(getEtaDisplayText())}`);
+    if(fv('deliveryTime')) deliveryItems.push(`<b>Time of Delivery:</b> ${escHtml(fv('deliveryTime'))}`);
+    if(deliveryItems.length){
+      parts.push(heading('Delivery Details'));
+      parts.push(ul(deliveryItems));
       parts.push(blank());
     }
-  }
 
+    productBlocks.forEach(b=>{
+      const d = productBlockText(b);
+      const label = d.isOther ? (d.name||'Other Product') : (d.grade||'Product');
+      parts.push(heading(label));
+      const items = [];
+      if(!d.isOther){
+        if(d.quantity){
+          let q = `${formatNumberDisplay(d.quantity)} ${d.unit}`;
+          if(d.tolerance) q += ` (+/- ${d.tolerance}%)`;
+          items.push(`<b>Quantity:</b> ${escHtml(q)}`);
+        }
+        if(d.delivery){
+          let dl = d.delivery;
+          if(d.mastersReq) dl += " (to master's requirements)";
+          items.push(`<b>Delivery method:</b> ${escHtml(dl)}`);
+        }
+        if(d.specs.length) d.specs.forEach(([k,v])=> items.push(`<b>${escHtml(k)}:</b> ${escHtml(v)}`));
+      } else {
+        if(d.quantity) items.push(`<b>Quantity:</b> ${escHtml(formatNumberDisplay(d.quantity))} ${escHtml(d.unit)}`);
+        if(d.specs.length) d.specs.forEach(([k,v])=> items.push(`<b>${escHtml(k)}:</b> ${escHtml(v)}`));
+      }
+      if(d.sellingPrice){
+        let priceLine = `${escHtml(d.currency)} ${escHtml(formatNumberDisplay(d.sellingPrice))} per ${escHtml(unitInText(d.sellingPriceUnit))}`;
+        if(d.sellingPriceDelivered) priceLine += ' delivered';
+        items.push(`<b>PRICE:</b> ${priceLine}`);
+      }
+      parts.push(ul(items));
+      if(d.fees.length) parts.push(ul(d.fees.map(f=>escHtml(feeDisplayText(f, d.currency))).filter(Boolean)));
+      parts.push(blank());
+    });
+
+    const custTotalToggle = document.getElementById('showCustomerOrderTotal');
+    if(custTotalToggle && custTotalToggle.checked){
+      const tableHtml = buildOrderSummaryTableHtml('selling', true);
+      if(tableHtml){
+        parts.push(heading('Order summary'));
+        parts.push(tableHtml);
+        parts.push(blank());
+      }
+    }
+  };
+  const custHtmlSectionIdx = docOptionIndices('nominated');
+  if(!custHtmlSectionIdx) custHtmlSection();
+  else custHtmlSectionIdx.forEach(i => withOption(i, (o)=>{
+    if(custHtmlSectionIdx.length > 1) parts.push(optionHeadingEmailHtml(optionTitle(o, 'Delivery'), FF));
+    custHtmlSection();
+  }));
+  // Two or more deliveries: the order's overall total under them.
+  if(custHtmlSectionIdx && custHtmlSectionIdx.length > 1 && document.getElementById('showCustomerOrderTotal').checked){
+    const combined = withCombinedOptions(custHtmlSectionIdx, ()=> formatOrderTotalLine());
+    if(combined){ parts.push(p(`<b>Order Total (all deliveries):</b> ${escHtml(combined.line)}`)); parts.push(blank()); }
+  }
   if(fv('taxStatus')){
     parts.push(p(`<b>Tax Status:</b> ${escHtml(fv('taxStatus'))}`));
     parts.push(blank());
@@ -11448,64 +12187,76 @@ function buildCustomerPlainText(){
     lines.push('');
   }
 
-  if(fv('port') || fv('eta') || fv('deliveryTime')){
-    lines.push('Delivery Details:');
-    if(fv('port')) lines.push('- Port: ' + fv('port'));
-    if(fv('portLocation')) lines.push('- Location: ' + fv('portLocation'));
-    if(fv('eta')) lines.push('- ETA: ' + getEtaDisplayText());
-    if(fv('deliveryTime')) lines.push('- Time of Delivery: ' + fv('deliveryTime'));
-    lines.push('');
-  }
-
-  productBlocks.forEach(b=>{
-    const d = productBlockText(b);
-    const label = d.isOther ? (d.name||'Other Product') : (d.grade||'Product');
-    lines.push(label + ':');
-    if(!d.isOther){
-      if(d.quantity){
-        let q = formatNumberDisplay(d.quantity) + ' ' + d.unit;
-        if(d.tolerance) q += ` (+/- ${d.tolerance}%)`;
-        lines.push('- Quantity: ' + q);
-      }
-      if(d.delivery){
-        let dl = d.delivery;
-        if(d.mastersReq) dl += " (to master's requirements)";
-        lines.push('- Delivery method: ' + dl);
-      }
-      d.specs.forEach(([k,v])=> lines.push(`- ${k}: ${v}`));
-    } else {
-      if(d.quantity) lines.push('- Quantity: ' + formatNumberDisplay(d.quantity) + ' ' + d.unit);
-      d.specs.forEach(([k,v])=> lines.push(`- ${k}: ${v}`));
-    }
-    if(d.sellingPrice){
-      let priceLine = 'PRICE: ' + d.currency + ' ' + formatNumberDisplay(d.sellingPrice) + ' per ' + unitInText(d.sellingPriceUnit);
-      if(d.sellingPriceDelivered) priceLine += ' delivered';
-      lines.push(priceLine);
-    }
-    d.fees.forEach(f=>{ const t = feeDisplayText(f, d.currency); if(t) lines.push('- '+t); });
-    lines.push('');
-  });
-
-  const custTotalToggle = document.getElementById('showCustomerOrderTotal');
-  if(custTotalToggle && custTotalToggle.checked){
-    const rows = buildOrderSummaryRows().filter(r => r.sellingSubTotal !== null);
-    if(rows.length){
-      lines.push('Order Summary:');
-      const byCurrency = {};
-      rows.forEach(r=>{
-        let line = '- ' + r.label;
-        if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+r.unit : '');
-        if(r.sellingPrice) line += ' @ ' + formatNumberDisplay(r.sellingPrice) + (r.sellingPriceUnit && r.sellingPriceUnit !== '%' ? ' per ' + unitInText(r.sellingPriceUnit) : (r.sellingPriceUnit==='%' ? '%' : ''));
-        line += ' = ' + r.currency + ' ' + formatNumberDisplay(r.sellingSubTotal.toFixed(2));
-        lines.push(line);
-        byCurrency[r.currency] = (byCurrency[r.currency]||0) + r.sellingSubTotal;
-      });
-      const totalParts = Object.keys(byCurrency).map(c => c + ' ' + formatNumberDisplay(byCurrency[c].toFixed(2)));
-      lines.push('Estimated Total: ' + totalParts.join(' + '));
+  // Per supply option on a multi-port order - the nominated options.
+  const custPlainSection = () => {
+    if(fv('port') || fv('eta') || fv('deliveryTime')){
+      lines.push('Delivery Details:');
+      if(fv('port')) lines.push('- Port: ' + fv('port'));
+      if(fv('portLocation')) lines.push('- Location: ' + fv('portLocation'));
+      if(fv('eta')) lines.push('- ETA: ' + getEtaDisplayText());
+      if(fv('deliveryTime')) lines.push('- Time of Delivery: ' + fv('deliveryTime'));
       lines.push('');
     }
-  }
 
+    productBlocks.forEach(b=>{
+      const d = productBlockText(b);
+      const label = d.isOther ? (d.name||'Other Product') : (d.grade||'Product');
+      lines.push(label + ':');
+      if(!d.isOther){
+        if(d.quantity){
+          let q = formatNumberDisplay(d.quantity) + ' ' + d.unit;
+          if(d.tolerance) q += ` (+/- ${d.tolerance}%)`;
+          lines.push('- Quantity: ' + q);
+        }
+        if(d.delivery){
+          let dl = d.delivery;
+          if(d.mastersReq) dl += " (to master's requirements)";
+          lines.push('- Delivery method: ' + dl);
+        }
+        d.specs.forEach(([k,v])=> lines.push(`- ${k}: ${v}`));
+      } else {
+        if(d.quantity) lines.push('- Quantity: ' + formatNumberDisplay(d.quantity) + ' ' + d.unit);
+        d.specs.forEach(([k,v])=> lines.push(`- ${k}: ${v}`));
+      }
+      if(d.sellingPrice){
+        let priceLine = 'PRICE: ' + d.currency + ' ' + formatNumberDisplay(d.sellingPrice) + ' per ' + unitInText(d.sellingPriceUnit);
+        if(d.sellingPriceDelivered) priceLine += ' delivered';
+        lines.push(priceLine);
+      }
+      d.fees.forEach(f=>{ const t = feeDisplayText(f, d.currency); if(t) lines.push('- '+t); });
+      lines.push('');
+    });
+
+    const custTotalToggle = document.getElementById('showCustomerOrderTotal');
+    if(custTotalToggle && custTotalToggle.checked){
+      const rows = buildOrderSummaryRows().filter(r => r.sellingSubTotal !== null);
+      if(rows.length){
+        lines.push('Order Summary:');
+        const byCurrency = {};
+        rows.forEach(r=>{
+          let line = '- ' + r.label;
+          if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+r.unit : '');
+          if(r.sellingPrice) line += ' @ ' + formatNumberDisplay(r.sellingPrice) + (r.sellingPriceUnit && r.sellingPriceUnit !== '%' ? ' per ' + unitInText(r.sellingPriceUnit) : (r.sellingPriceUnit==='%' ? '%' : ''));
+          line += ' = ' + r.currency + ' ' + formatNumberDisplay(r.sellingSubTotal.toFixed(2));
+          lines.push(line);
+          byCurrency[r.currency] = (byCurrency[r.currency]||0) + r.sellingSubTotal;
+        });
+        const totalParts = Object.keys(byCurrency).map(c => c + ' ' + formatNumberDisplay(byCurrency[c].toFixed(2)));
+        lines.push('Estimated Total: ' + totalParts.join(' + '));
+        lines.push('');
+      }
+    }
+  };
+  const custPlainSectionIdx = docOptionIndices('nominated');
+  if(!custPlainSectionIdx) custPlainSection();
+  else custPlainSectionIdx.forEach(i => withOption(i, (o)=>{
+    if(custPlainSectionIdx.length > 1) lines.push(('=== ' + optionTitle(o, 'Delivery') + ' ===').toUpperCase(), '');
+    custPlainSection();
+  }));
+  if(custPlainSectionIdx && custPlainSectionIdx.length > 1 && document.getElementById('showCustomerOrderTotal').checked){
+    const combined = withCombinedOptions(custPlainSectionIdx, ()=> formatOrderTotalLine());
+    if(combined) lines.push('Order Total (all deliveries): ' + combined.line, '');
+  }
   if(fv('taxStatus')){
     lines.push('Tax Status: ' + fv('taxStatus'));
     lines.push('');
@@ -11824,6 +12575,11 @@ async function clearOrder(){
   currentSupplyViewSupplier = null;
   confirmedSupplierNames = [];
   document.getElementById('multiSupplierMode').checked = false;
+  multiPortMode = false;
+  supplyOptions = [];
+  activeOptionIdx = 0;
+  currentBdnFilePath = null;
+  renderMultiPortUi();
   {
     const newRef = await generateQuoteReference();
     if(!isCurrentOrderLoad(clearTicket)) return;
@@ -12236,6 +12992,7 @@ function switchOrderPage(page){
     document.getElementById('orderPage'+cap(p)).classList.toggle('active', p===page);
     document.getElementById('pageTab'+cap(p)).classList.toggle('active', p===page);
   });
+  placeOptionEditor();
   if(page==='enquire') renderEnquiry();
   if(page==='supply') renderSupply();
   if(page==='customer') renderCustomer();
@@ -12605,12 +13362,12 @@ async function renderSummary(){
       {label:'Vessel', valueHtml: summaryEntityLink('vessel', vesselId, vesselName)},
       {label:'Registered Owner', valueHtml: summaryEntityLink('owner', ownerId, ownerName)}
     ]);
-    body += summaryFieldRow([
+    if(!isMultiPort()) body += summaryFieldRow([
       {label:'Port', valueHtml: summaryEntityLink('port', portId, portName)},
       {label:'ETA', valueHtml: escHtml(formatDateForQuote(fv('eta')))},
       {label:'Delivery time', valueHtml: escHtml(fv('deliveryTime'))}
     ]);
-    if(productBlocks.length){
+    if(productBlocks.length && !isMultiPort()){
       const rows = productBlocks.map(pb=>{
         let name;
         if(pb.kind==='fuel'){ name = pb.grade==='other' ? (pb.otherFuel||'Fuel') : (pb.grade||'Fuel').toUpperCase(); }
@@ -12630,6 +13387,32 @@ async function renderSummary(){
         `<div class="summary-products-header summary-grid-row"><div>Product</div><div>Quantity</div><div>Spec sheet</div></div>${rows}</div>`;
     }
     html.push(summarySection('Vessel & Order Details', started, body, 'order'));
+  }
+
+  // ---- Supply options (multi-port orders) ----
+  if(isMultiPort()){
+    let body = '';
+    supplyOptions.forEach((o, i) => withOption(i, ()=>{
+      const status = o.supplierConfirmed ? 'Nomination sent' : o.nominated ? 'Nominated' : o.enquirySent ? 'Enquiry sent' : 'Not yet enquired';
+      const total = formatOrderTotalLine();
+      const products = productBlocks.map(b => { const d = productBlockText(b); return (d.isOther ? (d.name||'Product') : (d.grade||'Fuel')) + (b.quantity ? ' ' + formatNumberDisplay(b.quantity) + ' ' + (b.unit||'') : ''); }).join(', ');
+      const files = [o.supplierInvoiceFilePath ? 'Supplier invoice ✓' : '', o.bdnFilePath ? 'BDN ✓' : ''].filter(Boolean).join(' · ');
+      body += `<div style="padding:8px 0; border-bottom:1px solid var(--line);">
+        <div style="font-weight:700; color:#1F064F;">${escHtml(optionTitle(o))} <span class="opt-tab-badge${o.nominated?' nominated':''}" style="margin-left:6px;">${escHtml(status)}</span>
+          <a href="javascript:void(0)" style="font-weight:400; font-size:12px; margin-left:6px;" onclick="switchToOption(${i}); switchOrderPage('order');">open</a></div>`;
+      body += summaryFieldRow([
+        {label:'Port', valueHtml: summaryEntityLink('port', resolvePortId(), fv('port'))},
+        {label:'ETA', valueHtml: escHtml(getEtaDisplayText())},
+        {label:'Supplier', valueHtml: summaryEntityLink('supplier', resolveSupplierId(fv('supplierName')), fv('supplierName'))}
+      ]);
+      body += summaryFieldRow([
+        {label:'Products', valueHtml: escHtml(products)},
+        {label:'Selling total', valueHtml: escHtml(total ? total.line : '')},
+        {label:'Documents', valueHtml: escHtml(files)}
+      ]);
+      body += `</div>`;
+    }));
+    html.push(summarySection('Supply options', true, body, 'order'));
   }
 
   // ---- Pricing ----
@@ -12685,11 +13468,15 @@ async function renderSummary(){
   {
     const started = orderStatusFlags.supplierConfirmed || !!supplierNameVal;
     let body = '';
-    body += summaryField('Supplier', summaryEntityLink('supplier', supplierId, supplierNameVal));
+    if(isMultiPort()){
+      const nom = nominatedOptionIndices();
+      body += summaryField('Nominated', nom.length ? nom.map(i => { const o = supplyOptions[i]; return escHtml(optionTitle(o)) + (o.supplierName ? ' — ' + summaryEntityLink('supplier', resolveSupplierId(o.supplierName), o.supplierName) : ''); }).join('<br>') : 'No option nominated yet');
+    } else {
+      body += summaryField('Supplier', summaryEntityLink('supplier', supplierId, supplierNameVal));
+    }
     body += summaryField('Agent', summaryEntityLink('agent', agentId, agentNameVal));
     body += summaryField('Order number', escHtml(orderNumberVal));
     body += summaryField('Payment terms', escHtml(getSupPaymentLine()));
-    if(multiSupplierMode) body += summaryField('Multi-supplier mode', `On — ${confirmedSupplierNames.length} supplier(s) confirmed`);
     if(lastStoredPdfPaths.supplier) body += summaryField('Stored PDF', '<button type="button" class="btn-ghost btn-sm" onclick="openStoredPdf(\'supplier\')">View PDF</button>');
     html.push(summarySection('Supply / Nominate', started, body, 'supply'));
   }
@@ -16108,6 +16895,7 @@ function applyTextToPaymentGroup(savedText, containerId, name, renderFnName, cus
 }
 
 function collectQuoteState(){
+  captureActiveOption();
   return {
     _format: 'revolution-fuel-quote-builder',
     _version: 2,
@@ -16197,9 +16985,16 @@ function collectQuoteState(){
     custNotesManuallySet: custNotesManuallySet,
     custNotesCheckedTexts: custNotesManuallySet ? Array.from(document.querySelectorAll('#custNotesGroup input:checked')).map(el=>NOTES[parseInt(el.dataset.noteIdx)]).filter(Boolean).map(n=>n.text) : null,
     custCheckedConditionTexts: getCustCheckedConditions(),
-    multiSupplierMode: multiSupplierMode,
-    currentSupplyViewSupplier: currentSupplyViewSupplier,
-    confirmedSupplierNames: confirmedSupplierNames.slice(),
+    multiSupplierMode: false,
+    currentSupplyViewSupplier: null,
+    confirmedSupplierNames: [],
+    // Multi-port supply options - see MULTI-PORT SUPPLY OPTIONS. The
+    // top-level port/eta/supplier/productBlocks above are whichever option
+    // was on screen; these records are the full picture.
+    multiPortMode: multiPortMode,
+    activeOptionIdx: activeOptionIdx,
+    supplyOptions: multiPortMode ? JSON.parse(JSON.stringify(supplyOptions)) : [],
+    bdnFilePath: currentBdnFilePath,
     reminderEnabled: document.getElementById('reminderEnabled') ? document.getElementById('reminderEnabled').checked : false,
     reminderLocalDatetime: fv('reminderDatetime'),
     reminderIsLocalTime: document.getElementById('reminderIsLocalTime') ? document.getElementById('reminderIsLocalTime').checked : true,
@@ -16208,7 +17003,27 @@ function collectQuoteState(){
   };
 }
 
+// A saved product block, brought up to date and given a fresh on-screen id.
+function normaliseLoadedProductBlock(b){
+  const block = Object.assign({}, b, {id: 'pb'+(pbCounter++)});
+  // Drafts saved before fees became structured (description/amount/unit) stored
+  // them as plain strings — convert those on the way in so old files still load.
+  block.fees = (block.fees||[]).map(f => (typeof f === 'string') ? {description:f, amount:'', unit:'Lumpsum'} : f);
+  // Drafts saved before purchase pricing had its own currency/unit/exchange
+  // rate (pre-v2) — backfill from the selling side so old files still load
+  // with the same "cost tracks selling until changed" default as new blocks.
+  if(block.costCurrency === undefined) block.costCurrency = block.currency;
+  if(block.costPriceUnit === undefined) block.costPriceUnit = block.sellingPriceUnit || block.unit;
+  if(block.costConversionFactor === undefined) block.costConversionFactor = '';
+  if(block.exchangeRate === undefined) block.exchangeRate = '';
+  return block;
+}
 async function applyQuoteState(data){
+  // Whatever order was on screen before - its options must not soak up
+  // this order's fields while they're being filled in below.
+  multiPortMode = false;
+  supplyOptions = [];
+  activeOptionIdx = 0;
   document.getElementById('quoteRef').value = data.quoteRef || await generateQuoteReference();
   document.getElementById('quoteDate').value = data.quoteDate || new Date().toISOString().slice(0,10);
   document.getElementById('orderBroker').value = data.broker || defaultBrokerForCurrentUser();
@@ -16253,20 +17068,7 @@ async function applyQuoteState(data){
   document.getElementById('deliveryTime').value = data.deliveryTime || '';
 
   const importedBlocks = Array.isArray(data.productBlocks) ? data.productBlocks : [];
-  productBlocks = importedBlocks.map(b => {
-    const block = Object.assign({}, b, {id: 'pb'+(pbCounter++)});
-    // Drafts saved before fees became structured (description/amount/unit) stored
-    // them as plain strings — convert those on the way in so old files still load.
-    block.fees = (block.fees||[]).map(f => (typeof f === 'string') ? {description:f, amount:'', unit:'Lumpsum'} : f);
-    // Drafts saved before purchase pricing had its own currency/unit/exchange
-    // rate (pre-v2) — backfill from the selling side so old files still load
-    // with the same "cost tracks selling until changed" default as new blocks.
-    if(block.costCurrency === undefined) block.costCurrency = block.currency;
-    if(block.costPriceUnit === undefined) block.costPriceUnit = block.sellingPriceUnit || block.unit;
-    if(block.costConversionFactor === undefined) block.costConversionFactor = '';
-    if(block.exchangeRate === undefined) block.exchangeRate = '';
-    return block;
-  });
+  productBlocks = importedBlocks.map(normaliseLoadedProductBlock);
   renderProductBlocks();
 
   applyTextToPaymentGroup(data.paymentLineText);
@@ -16457,12 +17259,31 @@ async function applyQuoteState(data){
   orderConfirmedDate = data.orderConfirmedDate || '';
   manualStatusOverride = (data.manualStatusOverride && STATUS_LIST.includes(data.manualStatusOverride)) ? data.manualStatusOverride : null;
 
-  multiSupplierMode = !!data.multiSupplierMode;
-  confirmedSupplierNames = Array.isArray(data.confirmedSupplierNames) ? data.confirmedSupplierNames.slice() : [];
-  currentSupplyViewSupplier = data.currentSupplyViewSupplier || null;
+  // The old per-product supplier mode is retired (no saved order used it).
+  multiSupplierMode = false;
+  confirmedSupplierNames = [];
+  currentSupplyViewSupplier = null;
   const multiCb = document.getElementById('multiSupplierMode');
-  if(multiCb) multiCb.checked = multiSupplierMode;
-  renderMultiSupplierSection();
+  if(multiCb) multiCb.checked = false;
+
+  currentBdnFilePath = data.bdnFilePath || null;
+  if(data.multiPortMode && Array.isArray(data.supplyOptions) && data.supplyOptions.length){
+    multiPortMode = true;
+    supplyOptions = data.supplyOptions.map(o => {
+      const rec = Object.assign(newOptionRecord(o.key || 'A'), o);
+      rec.productBlocks = (Array.isArray(o.productBlocks) ? o.productBlocks : []).map(normaliseLoadedProductBlock);
+      OPTION_VAR_FIELDS.forEach(k=>{ rec[k] = Array.isArray(o[k]) ? o[k].slice() : []; });
+      return rec;
+    });
+    activeOptionIdx = Math.min(Math.max(parseInt(data.activeOptionIdx,10) || 0, 0), supplyOptions.length - 1);
+    applyOptionToForm(supplyOptions[activeOptionIdx]);
+    renderProductBlocks();
+  } else {
+    multiPortMode = false;
+    supplyOptions = [];
+    activeOptionIdx = 0;
+  }
+  renderMultiPortUi();
 
   renderCustNotesGroup();
   applyCustConditions();
