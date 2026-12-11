@@ -117,9 +117,10 @@
      "Revolution Fuel" white, "Trade System" gold underneath. */
   .brandmark{display:flex; align-items:center; gap:10px; --bm-size:19px;}
   .brandmark img{height:calc(var(--bm-size) * 2.15); width:auto; display:block;}
-  .brandmark .bm-words{display:flex; flex-direction:column; font-family:var(--disp); font-size:var(--bm-size); line-height:1.08; white-space:nowrap;}
+  .brandmark .bm-words{display:flex; flex-direction:column; align-items:flex-start; font-family:var(--disp); font-size:var(--bm-size); line-height:1.08; white-space:nowrap;}
   .brandmark .bm-line{font-weight:300; letter-spacing:0;}
   .brandmark .bm-line b{font-weight:700;}
+  .brandmark .bm-line{display:block;}
   .brandmark .bm-rf{color:#fff;}
   .brandmark .bm-ts{color:#F7BF4A;}
   /* Version number no longer shown (the update warning still appears). */
@@ -730,7 +731,6 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
 .mk-strip.mk-phone .mk-box.mk-price .mk-frame{width:200px; margin-left:-12px;}
 .mk-strip.mk-phone .mk-box.mk-1d{clip-path:polygon(0 0,100% 0,100% 62.5%,87.86% 62.5%,87.86% 90%,100% 90%,100% 100%,0 100%);}
 .mk-strip.mk-phone .mk-brent{display:none;}
-.mk-strip.mk-phone .mk-ends{font-size:13px; padding:0 18px;}
 /* PC, when the panel sits in the brand row: tabs above the badges, to free
    the width the three widgets need. */
 header.top .tabs-row.mk-stacked{flex:0 0 auto; flex-direction:column; align-items:flex-end; justify-content:center; gap:8px;}
@@ -749,7 +749,7 @@ header.top .tabs-row.mk-stacked{flex:0 0 auto; flex-direction:column; align-item
     <div class="mk-strip mk-row" id="mkStrip" aria-label="Brent crude market movements">
       <div class="mk-cell mk-day"><div class="mk-label"><span class="mk-brent">Brent &middot; </span>24 hrs</div><div class="mk-box mk-price mk-1d"><div class="mk-frame" id="mkFrame1d"></div></div></div>
       <div class="mk-cell mk-week"><div class="mk-label"><span class="mk-brent">Brent &middot; </span>Week</div><div class="mk-box mk-price"><div class="mk-frame" id="mkFrame5d"></div></div></div>
-      <div class="mk-cell mk-outlook"><div class="mk-label">Outlook &middot; <a href="https://www.tradingview.com/symbols/UKOIL/" target="_blank" rel="noopener nofollow">by TradingView</a></div><div class="mk-box mk-dial"><div class="mk-frame" id="mkFrameDial"></div><div class="mk-ends"><span>Falling</span><span>Rising</span></div></div></div>
+      <div class="mk-cell mk-outlook"><div class="mk-label">Outlook &middot; <a href="https://www.tradingview.com/symbols/UKOIL/" target="_blank" rel="noopener nofollow"><span class="mk-brent">by </span>TradingView</a></div><div class="mk-box mk-dial"><div class="mk-frame" id="mkFrameDial"></div><div class="mk-ends"><span>Falling</span><span>Rising</span></div></div></div>
     </div>
     <div class="tabs-row">
     <div class="tabs">
@@ -17545,8 +17545,8 @@ async function checkSystemAlerts(){
   const MIN_INLINE_ZOOM = 0.72;   // below this, give the panel its own row
   const PHONE_MAX = 640;          // phones: narrower price boxes (see CSS)
   const PHONE_PRICE_W = 140;
-  // PC: the dial is shrunk further so its 126px crop matches the 80px
-  // height of the price readings.
+  // The dial is shrunk further so its 126px crop matches the 80px height
+  // of the price readings.
   const DIAL_K = 80 / 126;
 
   function priceCfg(symbol, range){
@@ -17607,8 +17607,8 @@ async function checkSystemAlerts(){
     const innerW = inner.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const colGap = parseFloat(cs.columnGap) || 16;
     const phone = window.innerWidth <= PHONE_MAX;
-    const dialK = phone ? 1 : DIAL_K;
-    const natural = phone ? PHONE_PRICE_W*2 + DRAW_W.dial + 6*2 : DRAW_W.price*2 + DRAW_W.dial*dialK + GAP*2;
+    const dialK = DIAL_K;
+    const natural = phone ? PHONE_PRICE_W*2 + DRAW_W.dial*dialK + 6*2 : DRAW_W.price*2 + DRAW_W.dial*dialK + GAP*2;
 
     strip.classList.toggle('mk-phone', phone);
     if(!phone){
@@ -17630,14 +17630,36 @@ async function checkSystemAlerts(){
   }
   window.layoutMarketStrip = layoutMarketStrip;
 
+  // Logo: widen the letter spacing of the shorter line so "Revolution
+  // Fuel" and "Trade System" are exactly the same width. Re-run when the
+  // font loads and when the logo size changes (phone breakpoints).
+  function justifyLogo(){
+    const lines = [...document.querySelectorAll('.brandmark .bm-line')];
+    if(lines.length !== 2) return;
+    lines.forEach(l=>{ l.style.letterSpacing = ''; l.style.marginRight = ''; });
+    const w = l => l.getBoundingClientRect().width;
+    const [a, b] = lines;
+    const short = w(a) < w(b) ? a : b, long = short === a ? b : a;
+    const n = short.textContent.length;
+    if(n < 2) return;
+    // Spacing is added after every letter, the last one too; pull that
+    // trailing space back with a negative margin so the ink lines up.
+    let ls = (w(long) - w(short)) / (n - 1);
+    short.style.letterSpacing = ls + 'px';
+    short.style.marginRight = (-ls) + 'px';
+  }
+  window.justifyLogo = justifyLogo;
+
   let scheduled = false;
   function schedule(){
     if(scheduled) return; scheduled = true;
-    requestAnimationFrame(()=>{ scheduled = false; layoutMarketStrip(); });
+    requestAnimationFrame(()=>{ scheduled = false; justifyLogo(); layoutMarketStrip(); });
   }
 
   function start(){
+    justifyLogo();
     layoutMarketStrip();
+    if(document.fonts && document.fonts.ready) document.fonts.ready.then(schedule);
     window.addEventListener('resize', schedule);
     // The Outlook / sign-out badges are injected later and change the
     // tabs row's width.
