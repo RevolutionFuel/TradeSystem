@@ -733,7 +733,31 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
 .mk-strip.mk-phone .mk-brent{display:none;}
 /* PC, when the panel sits in the brand row: tabs above the badges, to free
    the width the three widgets need. */
-header.top .tabs-row.mk-stacked{flex:0 0 auto; flex-direction:column; align-items:flex-end; justify-content:center; gap:8px;}
+header.top .top-inner{position:relative;}
+header.top .tabs-row.mk-stacked{flex:0 0 auto; justify-content:flex-end;}
+header.top .tabs-row.mk-stacked .header-right-stack{position:absolute; top:5px; right:18px;}
+@media (min-width:1600px){ header.top .tabs-row.mk-stacked .header-right-stack{right:18px;} }
+/* PC, panel inline: logo, tabs and the widget boxes share one centre line
+   (the widgets carry a label above them, so the logo and tabs are pushed
+   down by the label's height; --mk-lab is measured by layoutMarketStrip). */
+header.top .top-inner.mk-inline-mode{padding-top:18px;}
+header.top .top-inner.mk-inline-mode .brandmark,
+header.top .top-inner.mk-inline-mode .tabs-row{margin-top:var(--mk-lab, 12px);}
+
+/* ===== Header hides on scroll down, returns on scroll up =====
+   Sticky at the top; .hdr-stuck gives it a solid backdrop once content is
+   passing under it, .hdr-hidden slides it away. --hdr-h (set by JS) is the
+   header's visible height, so the Deal sub-menu, the order summary bar and
+   the Manage tabs pin just below it while it shows, and at the very top
+   when it's hidden. */
+header.top{position:sticky; top:0; z-index:60; transition:transform .25s ease, background-color .25s ease, box-shadow .25s ease;}
+header.top.hdr-stuck{background-color:rgba(10,26,58,0.96); box-shadow:0 2px 12px rgba(0,0,0,0.35);}
+header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
+.order-submenu, .mgmt-tabs{top:var(--hdr-h, 0px); transition:top .25s ease;}
+.trade-summary-bar-row{transition:top .25s ease;}
+@media (prefers-reduced-motion: reduce){
+  header.top, .order-submenu, .mgmt-tabs, .trade-summary-bar-row{transition:none;}
+}
 </style>
 </head>
 <body>
@@ -13009,7 +13033,7 @@ function updateStickyOffsets(){
   // however tall the sub-menu currently is.
   const submenu = document.querySelector('#viewBuild .order-submenu');
   const bar = document.getElementById('globalStatusBar');
-  if(submenu && bar) bar.style.top = submenu.getBoundingClientRect().height + 'px';
+  if(submenu && bar) bar.style.top = 'calc(var(--hdr-h, 0px) + ' + submenu.getBoundingClientRect().height + 'px)';
 }
 let stickyOffsetScheduled = false;
 function scheduleStickyOffsetUpdate(){
@@ -17611,6 +17635,9 @@ async function checkSystemAlerts(){
     const natural = phone ? PHONE_PRICE_W*2 + DRAW_W.dial*dialK + 6*2 : DRAW_W.price*2 + DRAW_W.dial*dialK + GAP*2;
 
     strip.classList.toggle('mk-phone', phone);
+    const lab = strip.querySelector('.mk-label');
+    if(lab) inner.style.setProperty('--mk-lab', (lab.offsetHeight + parseFloat(getComputedStyle(lab).marginBottom)) + 'px');
+    inner.classList.remove('mk-inline-mode');
     if(!phone){
       // Try the tabs row at its natural width (it normally stretches),
       // first side by side, then with the tabs stacked above the badges.
@@ -17620,7 +17647,7 @@ async function checkSystemAlerts(){
         tabs.classList.toggle('mk-stacked', stacked);
         const left = innerW - brand.offsetWidth - tabs.offsetWidth - colGap*2;
         const z = Math.min(1, left / natural);
-        if(z >= (stacked ? MIN_INLINE_ZOOM : 0.9)){ setZoom(strip, z, dialK); return; }
+        if(z >= (stacked ? MIN_INLINE_ZOOM : 0.9)){ setZoom(strip, z, dialK); inner.classList.add('mk-inline-mode'); return; }
       }
       tabs.classList.remove('mk-stacked');
       tabs.style.flex = '';
@@ -17682,6 +17709,38 @@ async function checkSystemAlerts(){
     if(document.readyState === 'complete') later(); else window.addEventListener('load', later);
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+</script>
+<script>
+// ===== Header: hide on scroll down, show on scroll up =====
+(function(){
+  const header = document.querySelector('header.top');
+  if(!header) return;
+  const root = document.documentElement;
+  const THRESHOLD = 6;        // px of movement before reacting (ignores jitter)
+  let lastY = window.scrollY, hidden = false, ticking = false;
+
+  function apply(){
+    ticking = false;
+    const y = Math.max(0, window.scrollY);
+    const h = header.offsetHeight;
+    const dy = y - lastY;
+    if(y <= h){ hidden = false; lastY = y; }           // near the top: always shown
+    else if(dy > THRESHOLD){ hidden = true;  lastY = y; }
+    else if(dy < -THRESHOLD){ hidden = false; lastY = y; }
+    header.classList.toggle('hdr-hidden', hidden);
+    header.classList.toggle('hdr-stuck', y > 0);
+    root.style.setProperty('--hdr-h', (hidden ? 0 : h) + 'px');
+  }
+  function onScroll(){ if(!ticking){ ticking = true; requestAnimationFrame(apply); } }
+  window.addEventListener('scroll', onScroll, {passive:true});
+  window.addEventListener('resize', onScroll);
+  // Header height changes (badges load, panel layout, sign-in) -> keep
+  // the offset for the pinned bars below it in step.
+  if(window.ResizeObserver) new ResizeObserver(onScroll).observe(header);
+  // Keyboard users tabbing into a hidden header bring it back.
+  header.addEventListener('focusin', ()=>{ hidden = false; apply(); });
+  apply();
 })();
 </script>
 </body>
