@@ -721,7 +721,16 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
    edge, 50-72px down. Percentages, so it shrinks with the zoom. */
 .mk-box.mk-1d{clip-path:polygon(0 0,100% 0,100% 62.5%,67.5% 62.5%,67.5% 90%,100% 90%,100% 100%,0 100%);}
 .mk-ends{position:absolute; left:0; right:0; bottom:2px; display:flex; justify-content:space-between; padding:0 22px; font-size:10px; font-weight:600; color:rgba(255,255,255,0.7); pointer-events:none;}
-.mk-strip.mk-phone .mk-outlook{display:none;}
+.mk-strip.mk-phone{gap:6px;}
+/* Phones: all three in one row. The price figures only fill 16-144px of
+   their 200px drawing, so the boxes show just 12-152px (140 wide) to keep
+   the shrink as small as possible. Limit as on the website: a move of
+   $10.00+ would run the per-cent figure into the mask. */
+.mk-strip.mk-phone .mk-box.mk-price{width:140px;}
+.mk-strip.mk-phone .mk-box.mk-price .mk-frame{width:200px; margin-left:-12px;}
+.mk-strip.mk-phone .mk-box.mk-1d{clip-path:polygon(0 0,100% 0,100% 62.5%,87.86% 62.5%,87.86% 90%,100% 90%,100% 100%,0 100%);}
+.mk-strip.mk-phone .mk-brent{display:none;}
+.mk-strip.mk-phone .mk-ends{font-size:13px; padding:0 18px;}
 /* PC, when the panel sits in the brand row: tabs above the badges, to free
    the width the three widgets need. */
 header.top .tabs-row.mk-stacked{flex:0 0 auto; flex-direction:column; align-items:flex-end; justify-content:center; gap:8px;}
@@ -739,8 +748,8 @@ header.top .tabs-row.mk-stacked{flex:0 0 auto; flex-direction:column; align-item
       <div class="title"><span class="t1">Trade</span><span class="t2">System</span></div>
     </div>
     <div class="mk-strip mk-row" id="mkStrip" aria-label="Brent crude market movements">
-      <div class="mk-cell mk-day"><div class="mk-label">Brent &middot; 24 hrs</div><div class="mk-box mk-price mk-1d"><div class="mk-frame" id="mkFrame1d"></div></div></div>
-      <div class="mk-cell mk-week"><div class="mk-label">Brent &middot; Week</div><div class="mk-box mk-price"><div class="mk-frame" id="mkFrame5d"></div></div></div>
+      <div class="mk-cell mk-day"><div class="mk-label"><span class="mk-brent">Brent &middot; </span>24 hrs</div><div class="mk-box mk-price mk-1d"><div class="mk-frame" id="mkFrame1d"></div></div></div>
+      <div class="mk-cell mk-week"><div class="mk-label"><span class="mk-brent">Brent &middot; </span>Week</div><div class="mk-box mk-price"><div class="mk-frame" id="mkFrame5d"></div></div></div>
       <div class="mk-cell mk-outlook"><div class="mk-label">Outlook &middot; <a href="https://www.tradingview.com/symbols/UKOIL/" target="_blank" rel="noopener nofollow">by TradingView</a></div><div class="mk-box mk-dial"><div class="mk-frame" id="mkFrameDial"></div><div class="mk-ends"><span>Falling</span><span>Rising</span></div></div></div>
     </div>
     <div class="tabs-row">
@@ -17535,7 +17544,8 @@ async function checkSystemAlerts(){
   const DRAW_W = {price:200, dial:240};
   const GAP = 10;
   const MIN_INLINE_ZOOM = 0.72;   // below this, give the panel its own row
-  const PHONE_MAX = 640;          // phones: two readings only (dial hidden)
+  const PHONE_MAX = 640;          // phones: narrower price boxes (see CSS)
+  const PHONE_PRICE_W = 140;
 
   function priceCfg(symbol, range){
     return {
@@ -17592,7 +17602,7 @@ async function checkSystemAlerts(){
     const innerW = inner.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const colGap = parseFloat(cs.columnGap) || 16;
     const phone = window.innerWidth <= PHONE_MAX;
-    const natural = phone ? DRAW_W.price*2 + GAP : DRAW_W.price*2 + DRAW_W.dial + GAP*2;
+    const natural = phone ? PHONE_PRICE_W*2 + DRAW_W.dial + 6*2 : DRAW_W.price*2 + DRAW_W.dial + GAP*2;
 
     strip.classList.toggle('mk-phone', phone);
     if(!phone){
@@ -17638,14 +17648,10 @@ async function checkSystemAlerts(){
     const go = ()=>{
       embed('mkFrame1d', 'embed-widget-symbol-overview.js', priceCfg('TVC:UKOIL|1D', '1d|15'));
       embed('mkFrame5d', 'embed-widget-symbol-overview.js', priceCfg('TVC:UKOIL|5D', '5d|30'));
-      if(window.innerWidth > PHONE_MAX) embed('mkFrameDial', 'embed-widget-technical-analysis.js', DIAL_CFG);
+      embed('mkFrameDial', 'embed-widget-technical-analysis.js', DIAL_CFG);
     };
     const later = ()=> (window.requestIdleCallback ? requestIdleCallback(go, {timeout:3000}) : setTimeout(go, 1500));
     if(document.readyState === 'complete') later(); else window.addEventListener('load', later);
-    // Dial skipped on a phone at load: fetch it if the window grows.
-    window.addEventListener('resize', ()=>{
-      if(window.innerWidth > PHONE_MAX) embed('mkFrameDial', 'embed-widget-technical-analysis.js', DIAL_CFG);
-    });
   }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
