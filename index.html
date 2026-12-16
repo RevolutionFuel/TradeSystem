@@ -102,13 +102,17 @@
     from { transform: translateX(100vw); }
     to { transform: translateX(-160px); }
   }
-  .app{max-width:1220px; margin:0 auto; padding:0 18px 100px;}
-  @media (min-width:1600px){ .app{max-width:1440px;} }
+  /* One page width shared by every view and the header (16 Dec 2026):
+     wider on big screens so the email previews wrap less. */
+  :root{--app-max:1220px;}
+  @media (min-width:1400px){ :root{--app-max:1360px;} }
+  @media (min-width:1600px){ :root{--app-max:1520px;} }
+  .app{max-width:var(--app-max); margin:0 auto; padding:0 18px 100px;}
   header.top{
     margin: 0 0 12px; padding: 0;
   }
   header.top .top-inner{
-    max-width:1220px; margin:0 auto; padding:12px 18px;
+    max-width:var(--app-max); margin:0 auto; padding:12px 18px;
     display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;
     min-height:64px;
   }
@@ -341,7 +345,28 @@
   .placeholder-page p{color:var(--ink-soft); font-size:13.5px; line-height:1.6; margin:0;}
   .view{display:none;}
   .view.active{display:block;}
-  .layout{display:grid; grid-template-columns:1fr 1fr; gap:16px; align-items:start;}
+  .layout{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; align-items:start;}
+  /* PC: the preview side gets a little more room (45/55) - same split on
+     every page of the deal flow. */
+  @media (min-width:1100px){ .layout{grid-template-columns:minmax(0,9fr) minmax(0,11fr);} }
+  /* Deal Summary on the deal-flow pages: a one-line totals bar; clicking it
+     swaps the email preview for the full breakdown, and back again. */
+  .deal-mini{display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; margin:12px 0 0; padding:8px 12px; background:#FBEAD1; border:1.5px dashed #D98A2C; border-radius:8px; font-size:12.5px; color:#5c3d10; cursor:pointer;}
+  .deal-mini:hover{background:#F7DDB6;}
+  .deal-mini .dm-title{font-family:var(--disp); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:#8a5a1a;}
+  .deal-mini .dm-toggle{margin-left:auto; font-size:11.5px; font-weight:600; color:#8a5a1a; white-space:nowrap;}
+  .deal-full{display:none;}
+  .deal-back{display:flex; align-items:center; gap:8px; margin:12px 0 0; padding:8px 12px; background:#EFEAF7; border:1px solid #CFC4E6; border-radius:8px; font-size:12.5px; color:#1F064F; cursor:pointer; font-weight:600;}
+  .deal-back:hover{background:#E4DCF2;}
+  body.deal-expanded .deal-mini{display:none;}
+  body.deal-expanded .deal-full{display:block;}
+  body.deal-expanded .panel.deal-host > .scroll-col{display:none;}
+  body.deal-expanded .panel.deal-host > .panel-body:not(.scroll-col){flex:1 1 auto; min-height:0; overflow-y:auto;}
+  body.deal-expanded .panel.deal-host > .panel-head{cursor:pointer;}
+  body.deal-expanded .panel.deal-host [id^="missingDataWarning"], body.deal-expanded .panel.deal-host #invoiceSummaryPreview{display:none;}
+  .deal-back .db-plain{display:none;}
+  .panel:not(.deal-host) .deal-back .db-host{display:none;}
+  .panel:not(.deal-host) .deal-back .db-plain{display:inline;}
   @media (max-width:900px){ .layout{grid-template-columns:1fr;} .app{padding:12px 10px 110px;} }
   @media (max-width:640px){
     header.top .top-inner{padding:8px 10px; min-height:0; gap:8px;}
@@ -696,7 +721,7 @@ body.file-dragging .file-drop-zone{outline:2px dashed #7FA9B3;outline-offset:4px
    and shrunk with CSS zoom, never enlarged - TradingView rearranges them
    at other widths. Mode (inline in the brand row / own row / phone) is set
    by layoutMarketStrip(). */
-@media (min-width:1600px){ header.top .top-inner{max-width:1440px;} }
+/* header width follows --app-max (set with .app above) */
 .mk-strip{display:flex; align-items:flex-start; justify-content:center; gap:10px; min-width:0;}
 .mk-strip.mk-inline{flex:1 1 0; order:0;}
 .mk-strip.mk-row{flex:1 1 100%; order:3; justify-content:center;}
@@ -1216,7 +1241,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
       </div>
 
       <!-- PREVIEW -->
-      <div class="panel">
+      <div class="panel deal-host">
         <div class="panel-head"><h2>Preview</h2></div>
         <div class="scroll-col">
           <div class="manifest">
@@ -1408,7 +1433,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
         </div>
 
         <!-- PREVIEW -->
-        <div class="panel">
+        <div class="panel deal-host">
           <div class="panel-head">
             <h2 id="supplyPreviewTitle">Supply confirmation preview</h2>
           </div>
@@ -1560,7 +1585,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
         </div>
 
         <!-- PREVIEW -->
-        <div class="panel">
+        <div class="panel deal-host">
           <div class="panel-head">
             <h2>Customer confirmation preview</h2>
           </div>
@@ -1739,12 +1764,13 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
         </div>
 
         <!-- PREVIEW -->
-        <div class="panel">
+        <div class="panel deal-host">
           <div class="panel-head">
             <h2>Invoice email preview</h2>
           </div>
           <div class="panel-body scroll-col">
             <div id="invoiceEmailPreview"></div>
+            <div id="invoiceSummaryPreview" style="margin-top:14px;"></div>
             <div id="invoiceEmailHtmlSource" aria-hidden="true" style="position:absolute; left:-9999px; top:0; width:650px;"></div>
           </div>
           <div class="panel-body" style="padding-top:0;">
@@ -1760,7 +1786,6 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
               <button class="btn-ghost" onclick="copyOrderForSpreadsheetInvoiced(this)" title="Tab-separated row for the management spreadsheet, in blue">📊 Copy for spreadsheet</button>
               <span class="status-msg" id="invoiceCopyStatus">✓ Copied</span>
             </div>
-            <div id="invoiceSummaryPreview"></div>
             <div id="profitSummaryInvoice"></div>
           </div>
         </div>
@@ -8811,6 +8836,44 @@ function buildOrderSummaryRows(filterToSupplierView){
 // are even known.
 // Multi-port: profit is the nominated options added together - or, until
 // one is nominated, the option on screen on its own (they're alternatives).
+let lastDealTotals = null;
+let dealSummaryExpanded = false;
+// Deal-flow pages (Quote, Nominate, Confirm, Invoice, Order): the Deal
+// Summary as a one-line totals bar that expands to the full breakdown. On
+// the pages with an email preview, expanding hides the email and gives the
+// breakdown the panel; "Back to email preview" swaps them back. The Summary
+// tab keeps the full box (it calls buildProfitSummaryHtml directly).
+function buildDealSummaryCollapsible(costAdjustment, extraFullHtml){
+  lastDealTotals = null;
+  const full = buildProfitSummaryHtml(costAdjustment);
+  if(!full || !lastDealTotals) return full || '';
+  const t = lastDealTotals;
+  const part = (label, val, style) => val ? `<span>${label} <b${style ? ` style="${style}"` : ''}>${escHtml(val)}</b></span>` : '';
+  const mini = `<div class="deal-mini" onclick="setDealSummaryExpanded(true)" title="Show the full deal breakdown">
+      <span class="dm-title">\ud83d\udd12 Deal summary</span>
+      ${part('Purchase', t.buy)}${part('Sale', t.sell)}${part(t.grandProfit < 0 ? 'Loss' : 'Profit', t.profit, `color:${t.grandProfit < 0 ? '#B3492E' : '#2E7D53'}`)}${t.incomplete ? '<span style="color:#B3492E;">*</span>' : ''}
+      <span class="dm-toggle">Show breakdown \u25be</span>
+    </div>`;
+  const back = `<div class="deal-back" onclick="setDealSummaryExpanded(false)" title="Hide the breakdown and show the email preview again"><span class="db-host">\u2709\ufe0f Email preview hidden \u2014 click to show it again</span><span class="db-plain">Hide the breakdown</span> <span style="margin-left:auto;">\u25b4</span></div>`;
+  return `${mini}<div class="deal-full">${back}${full}${extraFullHtml || ''}</div>`;
+}
+function setDealSummaryExpanded(on){
+  dealSummaryExpanded = !!on;
+  document.body.classList.toggle('deal-expanded', dealSummaryExpanded);
+  scheduleUpdatePanelHeightLock();
+  const panel = document.querySelector('.order-page.active .panel.deal-host');
+  if(panel){
+    const body = panel.querySelector(':scope > .panel-body:not(.scroll-col)');
+    if(body) body.scrollTop = 0;
+  }
+}
+// Clicking the preview panel's title while the breakdown is showing also
+// brings the email back.
+document.addEventListener('click', e=>{
+  if(!dealSummaryExpanded) return;
+  const head = e.target.closest && e.target.closest('.panel.deal-host > .panel-head');
+  if(head) setDealSummaryExpanded(false);
+});
 function buildProfitSummaryHtml(costAdjustment){
   const idx = totalsOptionIndices();
   if(!idx) return buildProfitSummaryHtmlForCurrentBlocks(costAdjustment);
@@ -9070,6 +9133,7 @@ function buildProfitSummaryHtmlForCurrentBlocks(costAdjustment){
   const profitLabel = grandProfit < 0 ? 'Total loss' : 'Total profit';
   const profitTotalsHtml = totalsLine(adjustedProfitByCurrency);
   const anyFeesIncomplete = productRows.some(r => r.feesIncomplete);
+  lastDealTotals = {buy: buyTotalsHtml, sell: sellTotalsHtml, profit: profitTotalsHtml, profitLabel, grandProfit, incomplete: anyFeesIncomplete || productBlocks.length > productRows.length};
 
   return `<div class="profit-summary-box" style="margin:16px 0; padding:12px 14px; background:#FBEAD1; border:1.5px dashed #D98A2C; border-radius:8px;">
     <div style="font-family:var(--disp); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:#8a5a1a; margin-bottom:8px;">🔒 Deal Summary</div>
@@ -10843,17 +10907,17 @@ function renderInvoicePreviewOnly(){
   if(profitEl){
     const adjNum = parseNum(adjAmount);
     const adjCurrency = fv('costAdjustmentCurrency') || 'USD';
-    let html = buildProfitSummaryHtml((adjNum !== null && adjNum !== 0) ? {amount: adjNum, currency: adjCurrency} : null);
+    let adjNote = '';
     if(adjNum !== null && adjNum !== 0){
       const sign = adjNum < 0 ? '\u2212' : '+';
       const color = adjNum < 0 ? '#2E7D53' : '#B3492E'; // a negative adjustment (supplier billed us less than expected) is good for profit
-      html += `<div style="margin:10px 0 0; padding:10px 14px; background:#FBEAD1; border:1.5px dashed #D98A2C; border-radius:8px; font-size:12.5px; color:#5c3d10;">
+      adjNote = `<div style="margin:10px 0 0; padding:10px 14px; background:#FBEAD1; border:1.5px dashed #D98A2C; border-radius:8px; font-size:12.5px; color:#5c3d10;">
         <b>Purchase side adjustment:</b> ${sign} ${escHtml(adjCurrency)} ${escHtml(Math.abs(adjNum).toFixed(2))} to the cost side
         (<span style="color:${color}; font-weight:700;">already reflected in the totals above \u2014 ${adjNum < 0 ? 'improves' : 'reduces'} profit by this amount</span>)
         ${fv('costAdjustmentDescription') ? ' — ' + escHtml(fv('costAdjustmentDescription')) : ''}
       </div>`;
     }
-    profitEl.innerHTML = html;
+    profitEl.innerHTML = buildDealSummaryCollapsible((adjNum !== null && adjNum !== 0) ? {amount: adjNum, currency: adjCurrency} : null, adjNote);
   }
 }
 // Invoice page's own scoped clear — final delivery date, final quantities,
@@ -11633,7 +11697,7 @@ function render(){
   if(customerPreviewEl) customerPreviewEl.innerHTML = buildCustomerEmailHtml();
   const invoiceEmailEl = document.getElementById('invoiceEmailPreview');
   if(invoiceEmailEl) invoiceEmailEl.innerHTML = buildInvoiceEmailHtml();
-  const profitHtml = buildProfitSummaryHtml();
+  const profitHtml = buildDealSummaryCollapsible();
   document.getElementById('profitSummaryQuote').innerHTML = profitHtml;
   const supplyProfitEl = document.getElementById('profitSummarySupply');
   if(supplyProfitEl) supplyProfitEl.innerHTML = profitHtml;
@@ -12502,7 +12566,7 @@ function renderSupply(){
   scheduleUpdatePanelHeightLock();
   updateSupplyPreviewTitle();
   document.getElementById('supplyPreview').innerHTML = buildSupplyEmailHtml();
-  document.getElementById('profitSummarySupply').innerHTML = buildProfitSummaryHtml();
+  document.getElementById('profitSummarySupply').innerHTML = buildDealSummaryCollapsible();
   renderMissingDataWarning('supply');
 }
 
@@ -12829,7 +12893,7 @@ function buildCustomerPlainText(){
 function renderCustomer(){
   scheduleUpdatePanelHeightLock();
   document.getElementById('customerPreview').innerHTML = buildCustomerEmailHtml();
-  document.getElementById('profitSummaryCustomer').innerHTML = buildProfitSummaryHtml();
+  document.getElementById('profitSummaryCustomer').innerHTML = buildDealSummaryCollapsible();
   renderMissingDataWarning('customer');
 }
 
@@ -13515,6 +13579,7 @@ function defaultCostAdjustmentCurrencyIfUntouched(){
   }
 }
 function switchOrderPage(page){
+  if(dealSummaryExpanded) setDealSummaryExpanded(false); // each page opens on its email preview
   ['order','enquire','quote','supply','customer','invoice','summary'].forEach(p=>{
     document.getElementById('orderPage'+cap(p)).classList.toggle('active', p===page);
     document.getElementById('pageTab'+cap(p)).classList.toggle('active', p===page);
