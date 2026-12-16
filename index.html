@@ -8613,9 +8613,11 @@ function computeOrderTotals(side){
   const feeConvField = side === 'cost' ? 'costFeeConversionFactor' : 'sellingConversionFactor';
   const byCurrency = {};
   let hasExcluded = false;
+  // Lines rounded to the cent, as on the invoice, so the order total and
+  // the invoice total always agree.
   const add = (currency, amount) => {
     if(!currency) return;
-    byCurrency[currency] = (byCurrency[currency] || 0) + amount;
+    byCurrency[currency] = Math.round(((byCurrency[currency] || 0) + Math.round(amount * 100) / 100) * 100) / 100;
   };
   productBlocks.forEach(b=>{
     const qty = effectiveQuantity(b, side);
@@ -8624,12 +8626,22 @@ function computeOrderTotals(side){
       if(lineTotal !== null) add(b[currencyField], lineTotal);
       else hasExcluded = true;
     }
+    // The product's own line total on this side - the base a Percentage fee
+    // (e.g. 7% sales tax) is charged on.
+    const productBase = (qty && b[priceField]) ? calcLineTotal(qty, b.unit, b[priceField], b[priceUnitField] || b.unit, b[convFactorField]) : null;
     (b[feesField]||[]).forEach(f=>{
       const amt = parseNum(f.amount);
       if(amt === null) return; // nothing entered for this fee yet — nothing to add
       const feeUnit = f.unit || 'Lumpsum';
       if(feeUnit === 'Lumpsum'){
         add(b[currencyField], amt); // flat charge, not a rate — added directly, no quantity multiplication
+      } else if(feeUnit === 'Percentage'){
+        // A percentage of this product's own value - NOT a per-unit rate.
+        // (Previously fell through to the per-unit branch below, which
+        // multiplied quantity x any leftover conversion figure x the
+        // percentage number, e.g. 5 pails x 20 x 7 = 700.)
+        if(productBase !== null) add(b[currencyField], (amt/100) * productBase);
+        else hasExcluded = true;
       } else {
         // A per-unit fee (e.g. "$0.15 per litre") needs multiplying across the
         // product's full quantity, converting first if the units don't match —
@@ -8703,7 +8715,8 @@ function buildOrderSummaryRows(filterToSupplierView){
         feeSubtotal = subtotal !== null ? (amt/100) * subtotal : null;
       } else {
         feeSubtotal = calcFeeTotal(f, b.quantity, b.unit, 'sellingConversionFactor');
-        feeQty = unitKind(feeUnit) === 'integer' ? f.sellingConversionFactor : b.quantity;
+        if(unitKind(feeUnit) === 'integer') feeQty = f.sellingConversionFactor;
+        else { const q = qtyInUnit(b.quantity, b.unit, feeUnit, f.sellingConversionFactor); feeQty = q !== null ? String(parseFloat(q.toFixed(3))) : (feeUnit === b.unit ? b.quantity : ''); }
         feeUnitDisplay = feeUnit;
       }
       const feePriceUnit = feeUnit === 'Lumpsum' ? '' : (feeUnit === 'Percentage' ? '%' : feeUnit);
@@ -8730,7 +8743,8 @@ function buildOrderSummaryRows(filterToSupplierView){
         feeSubtotal = buyingSubTotal !== null ? (amt/100) * buyingSubTotal : null;
       } else {
         feeSubtotal = calcFeeTotal(f, b.quantity, b.unit, 'costFeeConversionFactor');
-        feeQty = unitKind(feeUnit) === 'integer' ? f.costFeeConversionFactor : b.quantity;
+        if(unitKind(feeUnit) === 'integer') feeQty = f.costFeeConversionFactor;
+        else { const q = qtyInUnit(b.quantity, b.unit, feeUnit, f.costFeeConversionFactor); feeQty = q !== null ? String(parseFloat(q.toFixed(3))) : (feeUnit === b.unit ? b.quantity : ''); }
         feeUnitDisplay = feeUnit;
       }
       const feePriceUnit = feeUnit === 'Lumpsum' ? '' : (feeUnit === 'Percentage' ? '%' : feeUnit);
@@ -8778,6 +8792,45 @@ function buildProfitSummaryHtml(costAdjustment){
     : `Profit for ${optionTitle(supplyOptions[activeOptionIdx])} (on screen) — no option nominated yet`;
   return `<div class="hint" style="margin:10px 0 -4px; font-weight:600;">${escHtml(note)}</div>` + html;
 }
+// Quantity expressed in another unit, using the same "1 qtyUnit = X targetUnit"
+// conversion factor the price/fee maths uses. Returns the quantity unchanged
+// when the units already match, or null when no factor is available.
+function qtyInUnit(quantity, qtyUnit, targetUnit, conversionFactor){
+  const qty = parseNum(quantity);
+  if(qty === null) return null;
+  if(!targetUnit || qtyUnit === targetUnit) return qty;
+  const factor = parseNum(conversionFactor);
+  return factor === null ? null : qty * factor;
+}
+// Up to 3 decimal places, trailing zeros dropped - for converted quantities
+// (12,000 litres -> 3,170.076 US gallons) so the line still multiplies out.
+function formatConvertedQty(n){
+  return formatNumberDisplay(String(parseFloat(n.toFixed(3))));
+}
+// One fee's total on one side of the deal. Percentage fees are charged on
+// that product's own line total (base) for the same side; Lumpsum is flat;
+// everything else is a per-unit or per-count rate via calcFeeTotal().
+function feeAmountFor(f, base, qty, qtyUnit, convField){
+  const amt = parseNum(f.amount);
+  if(amt === null) return null;
+  const feeUnit = f.unit || 'Lumpsum';
+  if(feeUnit === 'Lumpsum') return amt;
+  if(feeUnit === 'Percentage') return base !== null ? (amt/100) * base : null;
+  return calcFeeTotal(f, qty, qtyUnit, convField);
+}
+// How a fee is charged, in words: "USD 0.00529/US gallon x 3,170.076",
+// "7% of product", "USD 50/truck x 3", or "Lumpsum".
+function feeBasisText(f, currency, qty, qtyUnit, convField){
+  const feeUnit = f.unit || 'Lumpsum';
+  const amt = parseNum(f.amount);
+  if(feeUnit === 'Lumpsum') return 'Lumpsum';
+  if(feeUnit === 'Percentage') return `${amt !== null ? formatNumberDisplay(String(amt)) : '?'}% of product`;
+  const rate = `${currency} ${formatNumberDisplay(String(f.amount))}/${unitInText(feeUnit)}`;
+  const count = unitKind(feeUnit) === 'integer'
+    ? parseNum(f[convField])
+    : qtyInUnit(qty, qtyUnit, feeUnit, f[convField]);
+  return count !== null ? `${rate} × ${formatConvertedQty(count)}` : rate;
+}
 function buildProfitSummaryHtmlForCurrentBlocks(costAdjustment){
   const productRows = [];
   productBlocks.forEach(b=>{
@@ -8787,101 +8840,147 @@ function buildProfitSummaryHtmlForCurrentBlocks(costAdjustment){
 
     const saleQty = parseNum(b.finalQuantity) !== null ? b.finalQuantity : b.quantity;
     const buyQty = (b.finalBuySplit && parseNum(b.finalBuyQuantity) !== null) ? b.finalBuyQuantity : saleQty;
+    const sellPriceUnit = b.sellingPriceUnit || b.unit;
+    const buyPriceUnit = b.costPriceUnit || b.unit;
 
-    const saleTotal = calcLineTotal(saleQty, b.unit, b.sellingPrice, b.sellingPriceUnit || b.unit, b.sellingConversionFactor);
-    const buyTotal = calcLineTotal(buyQty, b.unit, b.costPrice, b.costPriceUnit || b.unit, b.costConversionFactor);
+    const saleTotal = calcLineTotal(saleQty, b.unit, b.sellingPrice, sellPriceUnit, b.sellingConversionFactor);
+    const buyTotal = calcLineTotal(buyQty, b.unit, b.costPrice, buyPriceUnit, b.costConversionFactor);
 
+    const sellCurrency = b.currency, buyCurrency = b.costCurrency || b.currency;
     const crossCurrency = b.costCurrency && b.currency && b.costCurrency !== b.currency;
     const rate = crossCurrency ? parseNum(b.exchangeRate) : 1;
     const needsExchangeRate = crossCurrency && rate === null;
 
-    const feesTotal = (b.fees||[]).reduce((sum,f)=>{
-      const amt = parseNum(f.amount);
-      if(amt === null) return sum;
-      const feeUnit = f.unit || 'Lumpsum';
-      if(feeUnit === 'Lumpsum') return sum + amt;
-      if(feeUnit === 'Percentage') return sum + (saleTotal !== null ? (amt/100)*saleTotal : 0);
-      const feeTotal = calcFeeTotal(f, saleQty, b.unit, 'sellingConversionFactor');
-      return sum + (feeTotal || 0);
-    }, 0);
-    // Purchase-side fees, same calculation shape as sale-side, in the cost
-    // currency — folded into the displayed buy total below (converted via the
-    // exchange rate for the profit figure itself) rather than given its own
-    // table column, to keep the table from growing too wide again.
-    const costFeesTotal = (b.costFees||[]).reduce((sum,f)=>{
-      const amt = parseNum(f.amount);
-      if(amt === null) return sum;
-      const feeUnit = f.unit || 'Lumpsum';
-      if(feeUnit === 'Lumpsum') return sum + amt;
-      if(feeUnit === 'Percentage') return sum + (buyTotal !== null ? (amt/100)*buyTotal : 0);
-      const feeTotal = calcFeeTotal(f, buyQty, b.unit, 'costFeeConversionFactor');
-      return sum + (feeTotal || 0);
-    }, 0);
-    const buyTotalWithFees = buyTotal !== null ? buyTotal + costFeesTotal : null;
+    // Fee lines: each sale fee paired with the cost fee replicated from it
+    // (same feeId), then any cost-only fees added on the Supply page.
+    const fees = [];
+    const costFees = (b.costFees||[]).filter(f => parseNum(f.amount) !== null);
+    const usedCost = new Set();
+    (b.fees||[]).forEach(f=>{
+      if(parseNum(f.amount) === null) return;
+      const ci = f.feeId ? costFees.findIndex((c,i) => !usedCost.has(i) && c.feeId === f.feeId) : -1;
+      if(ci >= 0) usedCost.add(ci);
+      fees.push({sale: f, cost: ci >= 0 ? costFees[ci] : null});
+    });
+    costFees.forEach((c,i)=>{ if(!usedCost.has(i)) fees.push({sale: null, cost: c}); });
 
+    let feesTotal = 0, costFeesTotal = 0, feesIncomplete = false;
+    const feeLines = fees.map(({sale, cost})=>{
+      const sellAmt = sale ? feeAmountFor(sale, saleTotal, saleQty, b.unit, 'sellingConversionFactor') : null;
+      const buyAmt = cost ? feeAmountFor(cost, buyTotal, buyQty, b.unit, 'costFeeConversionFactor') : null;
+      if(sale && sellAmt === null) feesIncomplete = true;
+      if(cost && buyAmt === null) feesIncomplete = true;
+      feesTotal += sellAmt || 0;
+      costFeesTotal += buyAmt || 0;
+      const feeProfit = needsExchangeRate ? null : (sellAmt || 0) - (buyAmt || 0) * rate;
+      return {
+        label: (sale && sale.description) || (cost && cost.description) || 'Fee',
+        sellBasis: sale ? feeBasisText(sale, sellCurrency, saleQty, b.unit, 'sellingConversionFactor') : null,
+        buyBasis: cost ? feeBasisText(cost, buyCurrency, buyQty, b.unit, 'costFeeConversionFactor') : null,
+        sale: !!sale, cost: !!cost, sellAmt, buyAmt, feeProfit
+      };
+    });
+
+    const productProfit = (!needsExchangeRate && saleTotal !== null && buyTotal !== null) ? saleTotal - buyTotal * rate : null;
     let profit = null;
     if(!needsExchangeRate && saleTotal !== null && buyTotal !== null){
-      profit = (saleTotal + feesTotal) - (buyTotalWithFees * rate);
+      profit = (saleTotal + feesTotal) - ((buyTotal + costFeesTotal) * rate);
     }
 
+    // Margin per selling unit - converting the purchase price into the
+    // selling price's unit when the two are quoted differently.
     const saleNum = parseNum(b.sellingPrice), costNum = parseNum(b.costPrice);
     let margin = null;
     if(!needsExchangeRate && saleNum !== null && costNum !== null){
-      margin = saleNum - (costNum * rate);
+      let costPerSellUnit = costNum;
+      if(buyPriceUnit !== sellPriceUnit){
+        const perUnitBuy = calcLineTotal(1, sellPriceUnit, costNum, buyPriceUnit, coreConversionFactor(sellPriceUnit, buyPriceUnit));
+        costPerSellUnit = perUnitBuy;
+      }
+      if(costPerSellUnit !== null) margin = saleNum - costPerSellUnit * rate;
     }
 
     productRows.push({
       label, saleQty, buyQty, sameQty: saleQty === buyQty, unit: b.unit,
-      buyPrice: b.costPrice, buyCurrency: b.costCurrency || b.currency, buyUnit: unitInText(b.costPriceUnit || b.unit), buyTotal: buyTotalWithFees, hasCostFees: costFeesTotal !== 0,
-      sellPrice: b.sellingPrice, sellCurrency: b.currency, sellUnit: unitInText(b.sellingPriceUnit || b.unit), saleTotal,
-      feesTotal, costFeesTotal, margin, profit, needsExchangeRate
+      buyPrice: b.costPrice, buyCurrency, buyUnit: unitInText(buyPriceUnit), buyTotal,
+      sellPrice: b.sellingPrice, sellCurrency, sellUnit: unitInText(sellPriceUnit), saleTotal,
+      buyQtyInPriceUnit: buyPriceUnit !== b.unit ? qtyInUnit(buyQty, b.unit, buyPriceUnit, b.costConversionFactor) : null,
+      sellQtyInPriceUnit: sellPriceUnit !== b.unit ? qtyInUnit(saleQty, b.unit, sellPriceUnit, b.sellingConversionFactor) : null,
+      buyPriceUnitName: buyPriceUnit, sellPriceUnitName: sellPriceUnit,
+      feeLines, feesTotal, costFeesTotal, feesIncomplete, margin, productProfit, profit, needsExchangeRate
     });
   });
   if(productRows.length === 0) return '';
 
   const th = (text, align) => `<th style="text-align:${align||'left'}; padding:5px 6px; border-bottom:2px solid #D98A2C; font-size:9.5px; text-transform:uppercase; letter-spacing:0.2px; color:#8a5a1a; white-space:nowrap;">${escHtml(text)}</th>`;
   const td = (html, align, extra) => `<td style="text-align:${align||'left'}; padding:5px 6px; border-bottom:1px solid #F0DCB0; font-size:12px; color:#5c3d10; vertical-align:top; ${extra||''}">${html}</td>`;
+  const ftd = (html, align, extra) => `<td style="text-align:${align||'left'}; padding:3px 6px; border-bottom:1px dotted #F0DCB0; font-size:11px; color:#7a5320; vertical-align:top; ${extra||''}">${html}</td>`;
+  const small = (t) => `<span style="font-size:10px; color:#8a5a1a; font-weight:400;">${t}</span>`;
+  const money = (c, v) => `${escHtml(c)} ${v < 0 ? '−' : ''}${formatNumberDisplay(Math.abs(v).toFixed(2))}`;
+  const profitCell = (v, needsRate, extra) => {
+    if(needsRate) return {html: `<i style="color:#B3492E;">Needs exchange rate</i>`, color:'#5c3d10'};
+    if(v === null) return {html: '—', color:'#5c3d10'};
+    return {html: (extra||'') + v, color: null};
+  };
 
-  let byCurrencyBuy = {}, byCurrencySell = {}, byCurrencyProfit = {};
+  let byCurrencyProfit = {};
   let bodyHtml = '';
   productRows.forEach(r=>{
-    // Quantity now shown with its unit name (e.g. "3,117.27 litres"),
-    // top-aligned with the per-unit price line in the Buy/Sell columns
-    // rather than sitting as a separate, differently-aligned column.
     const qtyHtml = r.sameQty
       ? `${formatNumberDisplay(r.saleQty)} ${escHtml(r.unit)}`
       : `${formatNumberDisplay(r.saleQty)} ${escHtml(r.unit)} sell<br><span style="font-size:10.5px; color:#8a5a1a;">${formatNumberDisplay(r.buyQty)} ${escHtml(r.unit)} buy</span>`;
-    const buyHtml = r.buyTotal !== null
-      ? `${escHtml(r.buyCurrency)} ${formatNumberDisplay(r.buyPrice)}/${escHtml(r.buyUnit)}<br><b>${escHtml(r.buyCurrency)} ${formatNumberDisplay(r.buyTotal.toFixed(2))}</b>`
-      : `${escHtml(r.buyCurrency)} ${formatNumberDisplay(r.buyPrice)}/${escHtml(r.buyUnit)}`;
+    // When the price is quoted in a different unit to the quantity (litres
+    // ordered, priced per US gallon), show the converted quantity the line
+    // total is actually based on, so it can be checked by eye.
+    const convNote = (q, u) => q !== null ? `<br>${small(`= ${formatConvertedQty(q)} ${escHtml(u)}`)}` : '';
+    const buyHtml = `${escHtml(r.buyCurrency)} ${formatNumberDisplay(r.buyPrice)}/${escHtml(r.buyUnit)}${convNote(r.buyQtyInPriceUnit, r.buyPriceUnitName)}`
+      + (r.buyTotal !== null ? `<br><b>${money(r.buyCurrency, r.buyTotal)}</b>` : '');
     const sellHtml = r.sellPrice
-      ? (r.saleTotal !== null ? `${escHtml(r.sellCurrency)} ${formatNumberDisplay(r.sellPrice)}/${escHtml(r.sellUnit)}<br><b>${escHtml(r.sellCurrency)} ${formatNumberDisplay(r.saleTotal.toFixed(2))}</b>` : `${escHtml(r.sellCurrency)} ${formatNumberDisplay(r.sellPrice)}/${escHtml(r.sellUnit)}`)
-      : '\u2014';
-    // Shows both sides when either has fees — same "sell / buy" split pattern
-    // the Qty column already uses — so a purchase-side fee is never invisible
-    // even though it's folded into the Buy total above for the profit maths.
-    const sellFeeHtml = r.feesTotal ? `${escHtml(r.sellCurrency)} ${formatNumberDisplay(r.feesTotal.toFixed(2))}` : '\u2014';
-    const buyFeeHtml = r.costFeesTotal ? `${escHtml(r.buyCurrency)} ${formatNumberDisplay(r.costFeesTotal.toFixed(2))}` : '\u2014';
-    const feesHtml = (r.feesTotal || r.costFeesTotal)
-      ? `${sellFeeHtml} sell<br><span style="font-size:10.5px; color:#8a5a1a;">${buyFeeHtml} buy</span>`
-      : '\u2014';
+      ? `${escHtml(r.sellCurrency)} ${formatNumberDisplay(r.sellPrice)}/${escHtml(r.sellUnit)}${convNote(r.sellQtyInPriceUnit, r.sellPriceUnitName)}`
+        + (r.saleTotal !== null ? `<br><b>${money(r.sellCurrency, r.saleTotal)}</b>` : '')
+      : '—';
 
-    let profitHtml = '\u2014', profitColor = '#5c3d10';
-    if(r.needsExchangeRate){
-      profitHtml = `<i style="color:#B3492E;">Needs exchange rate</i>`;
-    } else if(r.profit !== null){
-      // Margin per unit shown above the total now (with the actual unit
-      // name, e.g. "/litre", rather than the generic "/unit"), since the
-      // per-unit rate is the more immediately useful figure to see first.
-      const marginNote = r.margin !== null ? `<span style="font-size:10px; color:#8a5a1a; font-weight:400;">${escHtml(r.sellCurrency)} ${formatNumberDisplay(r.margin.toFixed(4).replace(/\.?0+$/,''))}/${escHtml(r.sellUnit)}</span><br>` : '';
-      profitHtml = `${marginNote}${escHtml(r.sellCurrency)} ${formatNumberDisplay(r.profit.toFixed(2))}`;
-      profitColor = r.profit < 0 ? '#B3492E' : '#2E7D53';
-      byCurrencyBuy[r.buyCurrency] = (byCurrencyBuy[r.buyCurrency]||0) + (r.buyTotal||0);
-      byCurrencySell[r.sellCurrency] = (byCurrencySell[r.sellCurrency]||0) + (r.saleTotal||0) + r.feesTotal;
-      byCurrencyProfit[r.sellCurrency] = (byCurrencyProfit[r.sellCurrency]||0) + r.profit;
+    let prodProfitHtml = '—', prodColor = '#5c3d10';
+    if(r.needsExchangeRate){ prodProfitHtml = `<i style="color:#B3492E;">Needs exchange rate</i>`; }
+    else if(r.productProfit !== null){
+      const marginNote = r.margin !== null ? small(`${escHtml(r.sellCurrency)} ${formatNumberDisplay(r.margin.toFixed(4).replace(/\.?0+$/,''))}/${escHtml(r.sellUnit)}`) + '<br>' : '';
+      prodProfitHtml = marginNote + money(r.sellCurrency, r.productProfit);
+      prodColor = r.productProfit < 0 ? '#B3492E' : '#2E7D53';
+    }
+    const hasFees = r.feeLines.length > 0;
+    bodyHtml += `<tr>${td(`<b>${escHtml(r.label)}</b>`, 'left', hasFees ? 'border-bottom:none;' : '')}${td(qtyHtml,'right', hasFees ? 'border-bottom:none;' : '')}${td(buyHtml,'right', hasFees ? 'border-bottom:none;' : '')}${td(sellHtml,'right', hasFees ? 'border-bottom:none;' : '')}${td(prodProfitHtml,'right',`font-weight:700; color:${prodColor};${hasFees ? ' border-bottom:none;' : ''}`)}</tr>`;
+
+    // One indented line per fee, sale and purchase side side by side.
+    r.feeLines.forEach(fl=>{
+      const buyCell = fl.cost
+        ? `${small(escHtml(fl.buyBasis))}<br>${fl.buyAmt !== null ? money(r.buyCurrency, fl.buyAmt) : '<span style="color:#B3492E;">can’t calculate</span>'}`
+        : small('not charged');
+      const sellCell = fl.sale
+        ? `${small(escHtml(fl.sellBasis))}<br>${fl.sellAmt !== null ? money(r.sellCurrency, fl.sellAmt) : '<span style="color:#B3492E;">can’t calculate</span>'}`
+        : small('not passed on');
+      let fpHtml = '—', fpColor = '#7a5320';
+      if(r.needsExchangeRate) fpHtml = '';
+      else if(fl.feeProfit !== null && (fl.sellAmt !== null || !fl.sale) && (fl.buyAmt !== null || !fl.cost)){
+        fpHtml = money(r.sellCurrency, fl.feeProfit);
+        fpColor = fl.feeProfit < 0 ? '#B3492E' : (Math.abs(fl.feeProfit) < 0.005 ? '#7a5320' : '#2E7D53');
+      }
+      bodyHtml += `<tr>${ftd(`<span style="padding-left:14px;">+ ${escHtml(fl.label)}</span>`)}${ftd('')}${ftd(buyCell,'right')}${ftd(sellCell,'right')}${ftd(fpHtml,'right',`color:${fpColor};`)}</tr>`;
+    });
+
+    // Product total including its fees - only worth a line when it has fees.
+    if(hasFees){
+      const buyAll = r.buyTotal !== null ? r.buyTotal + r.costFeesTotal : null;
+      const sellAll = r.saleTotal !== null ? r.saleTotal + r.feesTotal : null;
+      let tpHtml = '—', tpColor = '#5c3d10';
+      if(r.needsExchangeRate) tpHtml = `<i style="color:#B3492E;">Needs exchange rate</i>`;
+      else if(r.profit !== null){ tpHtml = money(r.sellCurrency, r.profit); tpColor = r.profit < 0 ? '#B3492E' : '#2E7D53'; }
+      const sub = (html, align, extra) => td(html, align, `font-size:11.5px; background:#F7DDB6; ${extra||''}`);
+      bodyHtml += `<tr>${sub(`<span style="padding-left:14px;">Total incl. fees${r.feesIncomplete ? ' *' : ''}</span>`)}${sub('')}${sub(buyAll !== null ? `<b>${money(r.buyCurrency, buyAll)}</b>` : '—','right')}${sub(sellAll !== null ? `<b>${money(r.sellCurrency, sellAll)}</b>` : '—','right')}${sub(`<b>${tpHtml}</b>`,'right',`color:${tpColor};`)}</tr>`;
     }
 
-    bodyHtml += `<tr>${td(`<b>${escHtml(r.label)}</b>`)}${td(qtyHtml,'right')}${td(buyHtml,'right')}${td(sellHtml,'right')}${td(feesHtml,'right')}${td(profitHtml,'right',`font-weight:700; color:${profitColor};`)}</tr>`;
+    if(!r.needsExchangeRate && r.profit !== null){
+      byCurrencyProfit[r.sellCurrency] = (byCurrencyProfit[r.sellCurrency]||0) + r.profit;
+    }
   });
 
   // Sign-aware: a negative total (whether from a genuine loss or a cost
@@ -8890,80 +8989,83 @@ function buildProfitSummaryHtmlForCurrentBlocks(costAdjustment){
   // joined together, each is formatted this way independently.
   const totalsLine = (byCurrency) => Object.keys(byCurrency).map(c => {
     const val = byCurrency[c];
-    return `${val < 0 ? '\u2212 ' : ''}${c} ${formatNumberDisplay(Math.abs(val).toFixed(2))}`;
+    return `${val < 0 ? '− ' : ''}${c} ${formatNumberDisplay(Math.abs(val).toFixed(2))}`;
   }).join(' + ');
-  // Sale/purchase grand totals now come from computeOrderTotals() — the same
-  // single-source-of-truth calculation the Order Summary box and the saved
-  // order total use — rather than this box's own separate accumulation,
-  // which only counted a product once profit was fully resolvable (both
-  // sides present, no missing exchange rate). That meant a product with a
-  // sale price but no purchase price yet, or an unresolved exchange rate,
-  // silently vanished from "Total sale value" here even though the Order
-  // Summary box correctly still counted its sale side. Total profit below
-  // still uses this box's own per-row figures, since profit genuinely can't
-  // be shown for a row that isn't fully resolvable — but the sale/purchase
-  // totals shouldn't have depended on that same restriction. Both already
-  // correctly include fees (computeOrderTotals() sums each product's own
-  // fees/costFees array in too) - the "(incl. fees)" label wording was
-  // dropped since fees are unconditionally part of the total either way,
-  // not a special, callable-out case.
+  // Sale/purchase grand totals come from computeOrderTotals() - the single
+  // source of truth also used by the Order Summary box, the saved order
+  // total and the spreadsheet copy - so they include products whose profit
+  // can't be resolved yet. Both include every fee.
   const saleTotals = computeOrderTotals('sale');
   const costTotals = computeOrderTotals('cost');
   // Purchase-side adjustment (Invoice page only) applied directly to the
   // grand totals here, not to any individual product row - it's an
-  // order-level figure, not attributable to a specific product. Sign
-  // convention matches the invoice page's own note: a positive adjustment
-  // means the supplier billed MORE than expected (cost increases, profit
-  // falls by the same amount); negative means they billed less (cost
-  // falls, profit improves).
+  // order-level figure. Positive = supplier billed MORE than expected (cost
+  // up, profit down); negative = billed less.
   const adjustedCostByCurrency = Object.assign({}, costTotals.byCurrency);
+  // When every product is fully resolved in one currency on both sides, the
+  // profit is shown as exactly (Total Sale Value - Total Purchase Costs) at
+  // the cents shown, so the three figures always reconcile on the page
+  // (summing unrounded per-row profits could land a penny out).
+  const singleCurrency = productRows.length === productBlocks.length
+    && !saleTotals.hasExcluded && !costTotals.hasExcluded
+    && productRows.every(r => !r.needsExchangeRate && r.profit !== null && r.buyCurrency === r.sellCurrency && r.sellCurrency === productRows[0].sellCurrency);
+  if(singleCurrency){
+    const c = productRows[0].sellCurrency;
+    const r2 = v => Math.round((v||0) * 100) / 100;
+    byCurrencyProfit = {[c]: r2(saleTotals.byCurrency[c]) - r2(costTotals.byCurrency[c])};
+  }
   const adjustedProfitByCurrency = Object.assign({}, byCurrencyProfit);
+  let adjustmentHtml = '';
   if(costAdjustment && costAdjustment.amount){
     const existingCostCurrencies = Object.keys(adjustedCostByCurrency);
-    // If the adjustment's own currency doesn't match any currency this
-    // order's costs are actually in, but there's exactly one dominant cost
-    // currency already, apply it there instead of creating a second,
-    // artificial currency entry (e.g. an adjustment left at its default
-    // currency rather than deliberately changed to match a single-currency
-    // deal) - this is what previously produced things like
-    // "EUR 187.04 + USD -0.14" instead of one genuinely combined total.
-    // Genuinely multi-currency deals (more than one existing cost currency)
-    // still fall back to the adjustment's own stated currency, since there's
-    // no single obvious currency to assume there.
+    // An adjustment left at a currency the order doesn't use is applied to
+    // the order's single cost currency rather than creating an artificial
+    // second currency (avoids "EUR 187.04 + USD -0.14").
     const adjCurrency = (costAdjustment.currency && adjustedCostByCurrency[costAdjustment.currency] !== undefined)
       ? costAdjustment.currency
       : (existingCostCurrencies.length === 1 ? existingCostCurrencies[0] : (costAdjustment.currency || existingCostCurrencies[0] || 'USD'));
     adjustedCostByCurrency[adjCurrency] = (adjustedCostByCurrency[adjCurrency] || 0) + costAdjustment.amount;
-    // The profit-side currency should follow the same resolution as the
-    // cost side above - the adjustment affects profit through the same
-    // underlying cost, so it must land in the same currency bucket there
-    // too, not be re-resolved independently against a different set of
-    // existing currencies (sale-side profit currencies, not cost ones).
     const existingProfitCurrencies = Object.keys(adjustedProfitByCurrency);
     const adjProfitCurrency = (costAdjustment.currency && adjustedProfitByCurrency[costAdjustment.currency] !== undefined)
       ? costAdjustment.currency
       : (existingProfitCurrencies.length === 1 ? existingProfitCurrencies[0] : (costAdjustment.currency || existingProfitCurrencies[0] || 'USD'));
     adjustedProfitByCurrency[adjProfitCurrency] = (adjustedProfitByCurrency[adjProfitCurrency] || 0) - costAdjustment.amount;
+    adjustmentHtml = `<div style="font-size:11.5px; color:#8a5a1a;">Purchase-side adjustment: ${costAdjustment.amount < 0 ? '− ' : '+ '}${escHtml(adjCurrency)} ${formatNumberDisplay(Math.abs(costAdjustment.amount).toFixed(2))}</div>`;
   }
+  const feeTotalsBy = (side) => {
+    const out = {};
+    productRows.forEach(r=>{
+      const c = side === 'sale' ? r.sellCurrency : r.buyCurrency;
+      const v = side === 'sale' ? r.feesTotal : r.costFeesTotal;
+      if(v) out[c] = (out[c]||0) + v;
+    });
+    return out;
+  };
+  const saleFeesLine = totalsLine(feeTotalsBy('sale'));
+  const costFeesLine = totalsLine(feeTotalsBy('cost'));
   const buyTotalsHtml = totalsLine(adjustedCostByCurrency);
   const sellTotalsHtml = totalsLine(saleTotals.byCurrency);
   const grandProfit = Object.values(adjustedProfitByCurrency).reduce((a,b)=>a+b,0);
   const profitLabel = grandProfit < 0 ? 'Total loss' : 'Total profit';
   const profitTotalsHtml = totalsLine(adjustedProfitByCurrency);
+  const anyFeesIncomplete = productRows.some(r => r.feesIncomplete);
 
   return `<div class="profit-summary-box" style="margin:16px 0; padding:12px 14px; background:#FBEAD1; border:1.5px dashed #D98A2C; border-radius:8px;">
-    <div style="font-family:var(--disp); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:#8a5a1a; margin-bottom:8px;">\ud83d\udd12 Deal Summary</div>
+    <div style="font-family:var(--disp); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:#8a5a1a; margin-bottom:8px;">🔒 Deal Summary</div>
     <div class="profit-summary-scroll">
     <table cellpadding="0" cellspacing="0" style="width:100%; border-collapse:collapse;">
-      <thead><tr>${th('Product')}${th('Qty','right')}${th('Buy','right')}${th('Sell','right')}${th('Fees','right')}${th('Profit','right')}</tr></thead>
+      <thead><tr>${th('Product / fee')}${th('Qty','right')}${th('Buy','right')}${th('Sell','right')}${th('Profit','right')}</tr></thead>
       <tbody>${bodyHtml}</tbody>
     </table>
     </div>
     ${buyTotalsHtml || sellTotalsHtml ? `<div style="margin-top:10px; padding-top:8px; border-top:1.5px solid #D98A2C; font-size:12.5px; color:#5c3d10; text-align:right;">
+      ${(saleFeesLine || costFeesLine) ? `<div style="font-size:11.5px; color:#8a5a1a;">Fees included in these totals: ${costFeesLine ? `${escHtml(costFeesLine)} buy` : 'none buy'} · ${saleFeesLine ? `${escHtml(saleFeesLine)} sell` : 'none sell'}</div>` : ''}
+      ${adjustmentHtml}
       ${buyTotalsHtml ? `<div>Total Purchase Costs: <b>${escHtml(buyTotalsHtml)}</b></div>` : ''}
       ${sellTotalsHtml ? `<div>Total Sale Value: <b>${escHtml(sellTotalsHtml)}</b></div>` : ''}
       ${profitTotalsHtml ? `<div style="font-size:13.5px; margin-top:2px;">${profitLabel} for this order: <b style="color:${grandProfit<0?'#B3492E':'#2E7D53'};">${escHtml(profitTotalsHtml)}</b></div>` : ''}
     </div>` : ''}
+    ${anyFeesIncomplete ? `<div style="margin-top:6px; font-size:10.5px; color:#B3492E;">* One or more fees can’t be calculated yet (missing conversion figure or price) and aren’t included.</div>` : ''}
     ${productBlocks.length > productRows.length ? `<div style="margin-top:6px; font-size:10.5px; color:#8a5a1a;">Some products don't have a purchase price entered yet on the Supply Confirmation page, so aren't included above.</div>` : ''}
   </div>`;
 }
@@ -9822,10 +9924,34 @@ function computeInvoiceData(){
       }
 
       const qtyNum = parseNum(qty);
-      const amount = (!excluded && qtyNum !== null && unitPrice !== null) ? qtyNum * unitPrice : null;
+      // The price can be quoted in a different unit to the quantity (e.g.
+      // 12,000 litres ordered, priced per US gallon). The line is then shown
+      // in the price's unit (3,170.076 US gallons x USD 4.0125) so it
+      // multiplies out on the page, with the ordered quantity alongside.
+      // Previously the quantity was multiplied straight by the price with no
+      // conversion (12,000 x USD 4.0125).
+      const priceUnit = b.sellingPriceUnit || unit;
+      const converted = priceUnit !== unit;
+      const qtyInPrice = converted ? qtyInUnit(qtyNum, unit, priceUnit, b.sellingConversionFactor) : qtyNum;
+      let amount = null;
+      if(!excluded && qtyNum !== null && unitPrice !== null){
+        if(isCommission){
+          const sellLine = calcLineTotal(qtyNum, unit, b.sellingPrice, priceUnit, b.sellingConversionFactor);
+          const costLine = calcLineTotal(qtyNum, unit, b.costPrice, b.costPriceUnit || unit, b.costConversionFactor);
+          const rate = (b.costCurrency && b.currency && b.costCurrency !== b.currency) ? parseNum(b.exchangeRate) : 1;
+          amount = (sellLine !== null && costLine !== null && rate !== null) ? sellLine - costLine * rate : null;
+          if(amount !== null && qtyInPrice) unitPrice = amount / qtyInPrice;
+        } else {
+          amount = calcLineTotal(qtyNum, unit, unitPrice, priceUnit, b.sellingConversionFactor);
+        }
+        if(amount === null) excluded = true;
+      }
       if(excluded) anyExcluded = true;
-      rows.push({label, spec, qty: qtyNum, unit, unitPrice, amount, excluded, currency: b.currency});
-      productRows.push({label, qty: qtyNum, unit});
+      const lineQty = (converted && qtyInPrice !== null) ? parseFloat(qtyInPrice.toFixed(3)) : qtyNum;
+      const lineUnit = (converted && qtyInPrice !== null) ? priceUnit : unit;
+      const orderedNote = (converted && qtyInPrice !== null && qtyNum !== null) ? `${formatNumberDisplay(String(qtyNum))} ${unit}` : '';
+      rows.push({label, spec, qty: lineQty, unit: lineUnit, unitPrice, amount, excluded, currency: b.currency, orderedNote});
+      productRows.push({label, qty: qtyNum, unit, convertedQty: orderedNote ? lineQty : null, convertedUnit: orderedNote ? priceUnit : ''});
 
       // Fees are customer-facing charges — included on Invoice/Proforma, not
       // relevant to a Commission Invoice (which is specifically about the
@@ -9838,12 +9964,15 @@ function computeInvoiceData(){
           if(feeUnit === 'Lumpsum'){
             rows.push({label: f.description || 'Fee', spec:'', qty:null, unit:'', unitPrice:null, amount: amt, excluded:false, currency: b.currency});
           } else if(feeUnit === 'Percentage'){
-            const base = (qtyNum !== null && unitPrice !== null) ? qtyNum*unitPrice : null;
+            const base = amount;
             const feeAmt = base !== null ? (amt/100)*base : null;
             rows.push({label: (f.description||'Fee') + ` (${amt}%)`, spec:'', qty:null, unit:'', unitPrice:null, amount: feeAmt, excluded: feeAmt===null, currency: b.currency});
           } else {
             const feeTotal = calcFeeTotal(f, saleQty, unit, 'sellingConversionFactor');
-            const feeQtyDisplay = unitKind(feeUnit) === 'integer' ? parseNum(f.sellingConversionFactor) : qtyNum;
+            // Quantity shown in the fee's own unit (a per-US-gallon tax on a
+            // litres order shows the gallons it's charged on).
+            const feeQtyConv = unitKind(feeUnit) === 'integer' ? parseNum(f.sellingConversionFactor) : qtyInUnit(saleQty, unit, feeUnit, f.sellingConversionFactor);
+            const feeQtyDisplay = feeQtyConv !== null ? parseFloat(feeQtyConv.toFixed(3)) : null;
             rows.push({label: f.description || 'Fee', spec:'', qty: feeQtyDisplay, unit: feeUnit, unitPrice: amt, amount: feeTotal, excluded: feeTotal===null, currency: b.currency});
           }
         });
@@ -9866,7 +9995,10 @@ function computeInvoiceData(){
       addRowsForCurrentOption();
     }));
   }
-  const total = rows.reduce((sum,r)=> sum + (r.amount||0), 0);
+  // Each line is rounded to the cent as printed, so the total is exactly the
+  // sum of the lines the customer sees.
+  rows.forEach(r=>{ if(typeof r.amount === 'number') r.amount = Math.round(r.amount * 100) / 100; });
+  const total = Math.round(rows.reduce((sum,r)=> sum + (r.amount||0), 0) * 100) / 100;
 
   const today = new Date();
   // More than one delivery: the last one's date drives the due date (the
@@ -9904,7 +10036,8 @@ function buildInvoicePdfHtml(){
 
   const rowsHtml = rows.map(r=>{
     if(r.isHeader) return `<tr><td colspan="6" style="padding:9px 8px 4px; border-bottom:0.5pt solid #DAD3C1; font-size:8.5pt; font-weight:700; color:#1F064F;">${escHtml(r.label)}</td></tr>`;
-    const qtyHtml = r.qty !== null ? formatNumberDisplay(r.qty.toString()) : '';
+    const qtyHtml = (r.qty !== null ? formatNumberDisplay(r.qty.toString()) : '')
+      + (r.orderedNote ? `<br><span style="font-size:7pt; color:#5A6B7A;">(${escHtml(formatNumberDisplay(r.orderedNote.split(' ')[0]))} ${escHtml(r.orderedNote.split(' ').slice(1).join(' '))})</span>` : '');
     const priceHtml = r.excluded ? '<span style="color:#B3492E;">*</span>' : (r.unitPrice !== null ? formatNumberDisplay(r.unitPrice.toFixed(4).replace(/\.?0+$/,'')) : '');
     const amountHtml = r.excluded ? '<span style="color:#B3492E;">excluded *</span>' : (r.amount !== null ? formatNumberDisplay(r.amount.toFixed(2)) : '');
     return `<tr>${td(`<b>${escHtml(r.label)}</b>`)}${td(escHtml(r.spec))}${td(qtyHtml,'right')}${td(escHtml(r.unit),'right')}${td(priceHtml,'right')}${td(amountHtml,'right')}</tr>`;
@@ -10045,7 +10178,7 @@ function buildInvoiceEmailHtml(){
   inv.productRows.forEach(r=>{
     if(r.isHeader){ parts.push(p(`<b>${escHtml(r.label)}</b>`)); return; }
     const items = [`<b>Product:</b> ${escHtml(r.label)}`];
-    if(r.qty !== null) items.push(`<b>Quantity:</b> ${escHtml(formatNumberDisplay(r.qty.toString()))} ${escHtml(unitInText(r.unit))}${r.qty === 1 ? '' : 's'}`);
+    if(r.qty !== null) items.push(`<b>Quantity:</b> ${escHtml(formatNumberDisplay(r.qty.toString()))} ${escHtml(unitInText(r.unit))}${r.qty === 1 ? '' : 's'}${r.convertedQty !== null && r.convertedQty !== undefined ? ` (${escHtml(formatNumberDisplay(String(r.convertedQty)))} ${escHtml(unitInText(r.convertedUnit))}s)` : ''}`);
     parts.push(ul(items));
     parts.push(blank());
   });
@@ -10106,7 +10239,7 @@ function buildInvoiceEmailPlainText(){
   inv.productRows.forEach(r=>{
     if(r.isHeader){ lines.push(r.label.toUpperCase() + ':'); return; }
     lines.push('- Product: ' + r.label);
-    if(r.qty !== null) lines.push('- Quantity: ' + formatNumberDisplay(r.qty.toString()) + ' ' + unitInText(r.unit) + (r.qty === 1 ? '' : 's'));
+    if(r.qty !== null) lines.push('- Quantity: ' + formatNumberDisplay(r.qty.toString()) + ' ' + unitInText(r.unit) + (r.qty === 1 ? '' : 's') + (r.convertedQty !== null && r.convertedQty !== undefined ? ' (' + formatNumberDisplay(String(r.convertedQty)) + ' ' + unitInText(r.convertedUnit) + 's)' : ''));
     lines.push('');
   });
 
