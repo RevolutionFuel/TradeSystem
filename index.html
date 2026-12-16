@@ -7479,7 +7479,11 @@ function updateBlock(id, field, value){
     // re-sync them against the new one too, same as the price conversion above.
     (b.fees||[]).forEach(f=>{
       const feeUnit = f.unit || 'Lumpsum';
-      if(feeUnit !== 'Lumpsum') syncConversionFactor(f, b.unit, feeUnit);
+      if(feeUnit !== 'Lumpsum' && feeUnit !== 'Percentage') syncConversionFactor(f, b.unit, feeUnit);
+    });
+    (b.costFees||[]).forEach(f=>{
+      const feeUnit = f.unit || 'Lumpsum';
+      if(feeUnit !== 'Lumpsum' && feeUnit !== 'Percentage') syncConversionFactor(f, b.unit, feeUnit, 'costFeeConversionFactor');
     });
   }
   if(field === 'sellingPriceUnit'){
@@ -8209,13 +8213,14 @@ function feesHTML(b){
   let html = `<div class="field"><label>Additional fees</label>`;
   b.fees.forEach((f, fi)=>{
     const feeUnit = f.unit || 'Lumpsum';
-    html += `<div class="fee-row">
+    const linkedNote = f.followsCost && !f.diverged ? `<div class="hint" data-follow-note="${escAttr(f.feeId)}" style="margin:-4px 0 4px;">Copied from the purchase-side fee and follows it — edit here to set a different value.</div>` : '';
+    html += `${linkedNote}<div class="fee-row">
       <input type="text" value="${escAttr(f.description)}" placeholder="What's this fee for? e.g. Delivery fee" style="flex:2;" data-fee-id="${escAttr(f.feeId||'')}" data-fee-field="description" data-fee-side="sale" oninput="updateFee('${b.id}',${fi},'description',this.value)">
       <span class="fee-currency">${feeUnit==='Percentage' ? '' : escHtml(b.currency)}</span>
       <input type="text" inputmode="decimal" value="${escAttr(f.amount)}" placeholder="${feeUnit==='Percentage' ? '%' : 'Amount'}" style="flex:1;" data-fee-id="${escAttr(f.feeId||'')}" data-fee-field="amount" data-fee-side="sale" oninput="sanitizeDecimal(this); updateFee('${b.id}',${fi},'amount',this.value)">
       <select style="flex:1;" onchange="updateFee('${b.id}',${fi},'unit',this.value)">
         <option value="Lumpsum" ${feeUnit==='Lumpsum'?'selected':''}>Lumpsum</option>
-        <option value="Percentage" ${feeUnit==='Percentage'?'selected':''}>Percentage (of this product)</option>
+        <option value="Percentage" ${feeUnit==='Percentage'?'selected':''}>Percentage (of product + fees above)</option>
         ${UNITS.map(u=>`<option value="${escAttr(u.name)}" ${feeUnit===u.name?'selected':''}>${escHtml(u.name)}</option>`).join('')}
       </select>
       <button class="fee-remove" onclick="removeFee('${b.id}',${fi})">\u2715</button>
@@ -8225,24 +8230,26 @@ function feesHTML(b){
     }
   });
   html += `<button class="btn-ghost btn-sm" onclick="addFee('${b.id}')">+ Add fee</button>`;
-  html += `<div class="hint">Currency matches this product's currency automatically. Pick "Lumpsum" for a flat one-off charge, "Percentage" for tax/commission calculated against this product's own price \u00d7 quantity, or a unit (e.g. Litres) for a per-unit rate \u2014 that gets multiplied across the product's quantity, converting units if needed.</div>`;
+  html += `<div class="hint">Currency matches this product's currency automatically. Pick "Lumpsum" for a flat one-off charge, "Percentage" for tax such as sales tax or VAT \u2014 charged on the product plus any fees listed above it, not fees below it \u2014 or a unit (e.g. Litres) for a per-unit rate, multiplied across the product's quantity, converting units if needed. Fees added here are sale-side only; fees added on the purchase side (Nominate page) are copied here automatically.</div>`;
   html += `</div>`;
   return html;
 }
-// Adding a sale-side fee also creates a linked, initially-identical fee on the
-// purchase side (the "replicated, but independently editable or removable"
-// behavior) — paired by feeId, not array index, so removing/reordering either
-// side's fees doesn't break the pairing. A cost fee stops following its
-// linked sale fee the moment it's edited directly (diverged:true), same
-// "default then diverge" rule used everywhere else in this tool. Cost fees
-// added directly via "+ Add fee" on the Supply page (not from a sale fee)
-// have no feeId and are always independent.
+// Fee linking (reversed 16 Dec 2026, John): a fee added on the PURCHASE side
+// (Nominate page) is replicated on the sale side, paired by feeId, and the
+// sale copy follows every change to it (description, amount, unit,
+// conversion) until it's edited directly on the sale side (diverged:true).
+// A percentage copy is worked out on the sale side's own figures. A fee
+// added on the sale side stays sale-only. Pairs made the old way round
+// (sale -> cost, before this change) have no followsCost flag, so neither
+// side follows the other any more.
+function newFeeId(){ return 'fee_' + Date.now().toString(36) + Math.floor(Math.random()*1000); }
 function addFee(id){
   const b=productBlocks.find(b=>b.id===id);
-  const feeId = 'fee_' + Date.now().toString(36) + Math.floor(Math.random()*1000);
-  b.fees.push({feeId, description:'', amount:'', unit:'Lumpsum', sellingConversionFactor:''});
-  b.costFees.push({feeId, description:'', amount:'', unit:'Lumpsum', costFeeConversionFactor:'', diverged:false});
+  b.fees.push({feeId: newFeeId(), description:'', amount:'', unit:'Lumpsum', sellingConversionFactor:''});
   renderProductBlocks(); render();
+}
+function linkedSaleFee(b, costFee){
+  return costFee && costFee.feeId ? (b.fees||[]).find(sf => sf.feeId === costFee.feeId && sf.followsCost && !sf.diverged) : null;
 }
 function removeFee(id, idx){ const b=productBlocks.find(b=>b.id===id); b.fees.splice(idx,1); renderProductBlocks(); render(); }
 function updateFee(id, idx, field, value){
@@ -8253,32 +8260,14 @@ function updateFee(id, idx, field, value){
     if(value !== 'Lumpsum' && value !== 'Percentage'){
       syncConversionFactor(f, b.unit, value);
     }
+    if(f.followsCost) f.diverged = true;
     renderProductBlocks();
   }
-  // Propagate to the linked cost fee, unless it's already been edited
-  // directly on the purchase side. Field names differ between sides
-  // (sellingConversionFactor vs costFeeConversionFactor), so this maps
-  // between them explicitly rather than assuming they match. For
-  // description/amount/conversion factor this is just a value — updated
-  // directly on the matching input via its data-fee-id, not a full
-  // re-render, so typing here never loses focus. 'unit' already triggered a
-  // full re-render just above (it changes which fields are even shown), so
-  // the linked side picks up the new unit for free there.
-  const propagatable = ['description','amount','unit','sellingConversionFactor'];
-  if(f.feeId && propagatable.includes(field)){
-    const linked = b.costFees.find(cf=>cf.feeId === f.feeId && !cf.diverged);
-    if(linked){
-      const targetField = field === 'sellingConversionFactor' ? 'costFeeConversionFactor' : field;
-      linked[targetField] = value;
-      if(field === 'unit' && value !== 'Lumpsum' && value !== 'Percentage'){
-        syncConversionFactor(linked, b.unit, value, 'costFeeConversionFactor');
-      }
-      if(field !== 'unit'){
-        document.querySelectorAll(`[data-fee-id="${f.feeId}"][data-fee-field="${targetField}"][data-fee-side="cost"]`).forEach(el=>{
-          if(el !== document.activeElement) el.value = value;
-        });
-      }
-    }
+  // A sale fee copied from the purchase side stops following it once edited
+  // here directly. Sale-side edits never change the purchase side.
+  if(f.followsCost && !f.diverged && ['description','amount','unit','sellingConversionFactor'].includes(field)){
+    f.diverged = true;
+    if(field !== 'unit') document.querySelectorAll(`[data-follow-note="${f.feeId}"]`).forEach(el=>el.remove());
   }
   render();
 }
@@ -8301,14 +8290,15 @@ function costFeesHTML(b){
   let html = `<div class="field"><label>Additional fees</label>`;
   b.costFees.forEach((f, fi)=>{
     const feeUnit = f.unit || 'Lumpsum';
-    const linkedNote = f.feeId && !f.diverged ? `<div class="hint" style="margin:-4px 0 4px;">Matches the sale-side fee \u2014 edit to set a different value here.</div>` : '';
+    const sf = linkedSaleFee(b, f);
+    const linkedNote = sf ? `<div class="hint" style="margin:-4px 0 4px;">Copied to the sale side${f.unit === 'Percentage' ? ' (worked out on the sale price there)' : ''} \u2014 changes here update it until it's edited on the sale side.</div>` : '';
     html += `<div class="fee-row">
       <input type="text" value="${escAttr(f.description)}" placeholder="What's this fee for? e.g. Delivery fee" style="flex:2;" data-fee-id="${escAttr(f.feeId||'')}" data-fee-field="description" data-fee-side="cost" oninput="updateCostFee('${b.id}',${fi},'description',this.value)">
       <span class="fee-currency">${feeUnit==='Percentage' ? '' : escHtml(b.costCurrency)}</span>
       <input type="text" inputmode="decimal" value="${escAttr(f.amount)}" placeholder="${feeUnit==='Percentage' ? '%' : 'Amount'}" style="flex:1;" data-fee-id="${escAttr(f.feeId||'')}" data-fee-field="amount" data-fee-side="cost" oninput="sanitizeDecimal(this); updateCostFee('${b.id}',${fi},'amount',this.value)">
       <select style="flex:1;" onchange="updateCostFee('${b.id}',${fi},'unit',this.value)">
         <option value="Lumpsum" ${feeUnit==='Lumpsum'?'selected':''}>Lumpsum</option>
-        <option value="Percentage" ${feeUnit==='Percentage'?'selected':''}>Percentage (of this product)</option>
+        <option value="Percentage" ${feeUnit==='Percentage'?'selected':''}>Percentage (of product + fees above)</option>
         ${UNITS.map(u=>`<option value="${escAttr(u.name)}" ${feeUnit===u.name?'selected':''}>${escHtml(u.name)}</option>`).join('')}
       </select>
       <button class="fee-remove" onclick="removeCostFee('${b.id}',${fi})">\u2715</button>
@@ -8319,16 +8309,26 @@ function costFeesHTML(b){
     }
   });
   html += `<button class="btn-ghost btn-sm" onclick="addCostFee('${b.id}')">+ Add fee</button>`;
-  html += `<div class="hint">Fees added on the Quote page's sale side are copied here automatically as a starting point \u2014 change the value or remove it here without affecting the sale-side fee. Fees added here directly are purchase-side only.</div>`;
+  html += `<div class="hint">Fees added here are copied to the sale side automatically and kept in step until the sale-side copy is edited. Percentages are charged on the product plus any fees listed above them, not fees below.</div>`;
   html += `</div>`;
   return html;
 }
 function addCostFee(id){
   const b=productBlocks.find(b=>b.id===id);
-  b.costFees.push({description:'', amount:'', unit:'Lumpsum', costFeeConversionFactor:''});
+  const feeId = newFeeId();
+  b.costFees.push({feeId, description:'', amount:'', unit:'Lumpsum', costFeeConversionFactor:''});
+  b.fees.push({feeId, description:'', amount:'', unit:'Lumpsum', sellingConversionFactor:'', followsCost:true, diverged:false});
   renderProductBlocks(); render();
 }
-function removeCostFee(id, idx){ const b=productBlocks.find(b=>b.id===id); b.costFees.splice(idx,1); renderProductBlocks(); render(); }
+// Removing a purchase-side fee also removes its sale-side copy, unless that
+// copy has been edited on the sale side (then it's kept as a sale-only fee).
+function removeCostFee(id, idx){
+  const b=productBlocks.find(b=>b.id===id);
+  const sf = linkedSaleFee(b, b.costFees[idx]);
+  if(sf) b.fees.splice(b.fees.indexOf(sf), 1);
+  b.costFees.splice(idx,1);
+  renderProductBlocks(); render();
+}
 function updateCostFee(id, idx, field, value){
   const b = productBlocks.find(b=>b.id===id);
   const f = b.costFees[idx];
@@ -8339,10 +8339,22 @@ function updateCostFee(id, idx, field, value){
     }
     renderProductBlocks();
   }
-  // Editing directly on the purchase side breaks the link to its sale-side
-  // counterpart — from here on this fee only changes when edited here.
-  if(f.feeId && ['description','amount','unit','costFeeConversionFactor'].includes(field)){
-    f.diverged = true;
+  // Copy the change to the linked sale-side fee (field names differ for the
+  // conversion figure). Typed values go straight into the matching input,
+  // not a re-render, so typing never loses focus.
+  const sf = linkedSaleFee(b, f);
+  if(sf && ['description','amount','unit','costFeeConversionFactor'].includes(field)){
+    const target = field === 'costFeeConversionFactor' ? 'sellingConversionFactor' : field;
+    sf[target] = value;
+    if(field === 'unit'){
+      if(value !== 'Lumpsum' && value !== 'Percentage') syncConversionFactor(sf, b.unit, value);
+      else sf.sellingConversionFactor = '';
+      renderProductBlocks(); // after both sides are updated
+    } else {
+      document.querySelectorAll(`[data-fee-id="${f.feeId}"][data-fee-field="${target}"][data-fee-side="sale"]`).forEach(el=>{
+        if(el !== document.activeElement) el.value = value;
+      });
+    }
   }
   render();
 }
@@ -8619,6 +8631,35 @@ function effectiveQuantity(b, side){
   }
   return saleQty;
 }
+// The amounts of a product's fees on one side, in list order (undefined for
+// a fee with no amount entered yet, null when it can't be calculated). A
+// Percentage fee (sales tax, VAT) is charged on the product's line total
+// plus every fee listed ABOVE it on the same side - never on fees below it
+// (John, 16 Dec 2026). Each amount is rounded to the cent as printed, so a
+// percentage of "product + fees above" can be checked from the invoice.
+function feeAmountsForSide(b, side, qty, productLine){
+  const fees = side === 'cost' ? (b.costFees || []) : (b.fees || []);
+  const conv = side === 'cost' ? 'costFeeConversionFactor' : 'sellingConversionFactor';
+  const r2 = v => Math.round(v * 100) / 100;
+  let running = (productLine === null || productLine === undefined) ? null : r2(productLine);
+  return fees.map(f => {
+    const amt = parseNum(f.amount);
+    if(amt === null) return undefined;
+    const unit = f.unit || 'Lumpsum';
+    let v;
+    if(unit === 'Lumpsum') v = amt;
+    else if(unit === 'Percentage') v = running !== null ? (amt / 100) * running : null;
+    else v = calcFeeTotal(f, qty, b.unit, conv);
+    if(v === null){ running = null; return null; }
+    v = r2(v);
+    if(running !== null) running = r2(running + v);
+    return v;
+  });
+}
+// Whether a Percentage fee at this position also covers fees above it.
+function percentFeeHasFeesAbove(fees, idx){
+  return fees.slice(0, idx).some(f => parseNum(f.amount) !== null);
+}
 function computeOrderTotals(side){
   side = side === 'cost' ? 'cost' : 'sale';
   const priceField = side === 'cost' ? 'costPrice' : 'sellingPrice';
@@ -8642,30 +8683,13 @@ function computeOrderTotals(side){
       if(lineTotal !== null) add(b[currencyField], lineTotal);
       else hasExcluded = true;
     }
-    // The product's own line total on this side - the base a Percentage fee
-    // (e.g. 7% sales tax) is charged on.
+    // Fees: lumpsum, per-unit, or a percentage of the product plus the fees
+    // listed above it - all via feeAmountsForSide(), the one fee calculation.
     const productBase = (qty && b[priceField]) ? calcLineTotal(qty, b.unit, b[priceField], b[priceUnitField] || b.unit, b[convFactorField]) : null;
-    (b[feesField]||[]).forEach(f=>{
-      const amt = parseNum(f.amount);
-      if(amt === null) return; // nothing entered for this fee yet — nothing to add
-      const feeUnit = f.unit || 'Lumpsum';
-      if(feeUnit === 'Lumpsum'){
-        add(b[currencyField], amt); // flat charge, not a rate — added directly, no quantity multiplication
-      } else if(feeUnit === 'Percentage'){
-        // A percentage of this product's own value - NOT a per-unit rate.
-        // (Previously fell through to the per-unit branch below, which
-        // multiplied quantity x any leftover conversion figure x the
-        // percentage number, e.g. 5 pails x 20 x 7 = 700.)
-        if(productBase !== null) add(b[currencyField], (amt/100) * productBase);
-        else hasExcluded = true;
-      } else {
-        // A per-unit fee (e.g. "$0.15 per litre") needs multiplying across the
-        // product's full quantity, converting first if the units don't match —
-        // exactly the same maths as the product's own price line.
-        const feeTotal = calcFeeTotal(f, qty, b.unit, feeConvField);
-        if(feeTotal !== null) add(b[currencyField], feeTotal);
-        else hasExcluded = true;
-      }
+    feeAmountsForSide(b, side, qty, productBase).forEach(v=>{
+      if(v === undefined) return; // nothing entered for this fee yet
+      if(v === null){ hasExcluded = true; return; }
+      add(b[currencyField], v);
     });
   });
   return {byCurrency, hasExcluded};
@@ -8718,19 +8742,13 @@ function buildOrderSummaryRows(filterToSupplierView){
       buyingPrice: b.costPrice || null, buyingPriceUnit: b.costPriceUnit || b.unit, buyingCurrency: b.costCurrency || b.currency,
       buyingSubTotal, maxBuyingSubTotal, margin, profit, maxProfit, needsExchangeRate
     });
-    (b.fees||[]).forEach(f=>{
+    const saleFeeAmounts = feeAmountsForSide(b, 'sale', b.quantity, subtotal);
+    (b.fees||[]).forEach((f, fi)=>{
       const amt = parseNum(f.amount);
       if(amt === null) return; // nothing entered for this fee — not a real line yet
       const feeUnit = f.unit || 'Lumpsum';
-      let feeSubtotal, feeQty = '', feeUnitDisplay = '';
-      if(feeUnit === 'Lumpsum'){
-        feeSubtotal = amt;
-      } else if(feeUnit === 'Percentage'){
-        // e.g. a 5% commission or tax on this product's own selling value —
-        // only computable if the product itself has a valid subtotal.
-        feeSubtotal = subtotal !== null ? (amt/100) * subtotal : null;
-      } else {
-        feeSubtotal = calcFeeTotal(f, b.quantity, b.unit, 'sellingConversionFactor');
+      let feeSubtotal = saleFeeAmounts[fi], feeQty = '', feeUnitDisplay = '';
+      if(feeUnit !== 'Lumpsum' && feeUnit !== 'Percentage'){
         if(unitKind(feeUnit) === 'integer') feeQty = f.sellingConversionFactor;
         else { const q = qtyInUnit(b.quantity, b.unit, feeUnit, f.sellingConversionFactor); feeQty = q !== null ? String(parseFloat(q.toFixed(3))) : (feeUnit === b.unit ? b.quantity : ''); }
         feeUnitDisplay = feeUnit;
@@ -8748,17 +8766,13 @@ function buildOrderSummaryRows(filterToSupplierView){
     // instead of the selling ones, and tagged feeSide:'cost' so the table
     // only ever shows sale fees in selling mode and cost fees in cost mode,
     // never mixing the two.
-    (b.costFees||[]).forEach(f=>{
+    const costFeeAmounts = feeAmountsForSide(b, 'cost', b.quantity, buyingSubTotal);
+    (b.costFees||[]).forEach((f, fi)=>{
       const amt = parseNum(f.amount);
       if(amt === null) return;
       const feeUnit = f.unit || 'Lumpsum';
-      let feeSubtotal, feeQty = '', feeUnitDisplay = '';
-      if(feeUnit === 'Lumpsum'){
-        feeSubtotal = amt;
-      } else if(feeUnit === 'Percentage'){
-        feeSubtotal = buyingSubTotal !== null ? (amt/100) * buyingSubTotal : null;
-      } else {
-        feeSubtotal = calcFeeTotal(f, b.quantity, b.unit, 'costFeeConversionFactor');
+      let feeSubtotal = costFeeAmounts[fi], feeQty = '', feeUnitDisplay = '';
+      if(feeUnit !== 'Lumpsum' && feeUnit !== 'Percentage'){
         if(unitKind(feeUnit) === 'integer') feeQty = f.costFeeConversionFactor;
         else { const q = qtyInUnit(b.quantity, b.unit, feeUnit, f.costFeeConversionFactor); feeQty = q !== null ? String(parseFloat(q.toFixed(3))) : (feeUnit === b.unit ? b.quantity : ''); }
         feeUnitDisplay = feeUnit;
@@ -8823,24 +8837,13 @@ function qtyInUnit(quantity, qtyUnit, targetUnit, conversionFactor){
 function formatConvertedQty(n){
   return formatNumberDisplay(String(parseFloat(n.toFixed(3))));
 }
-// One fee's total on one side of the deal. Percentage fees are charged on
-// that product's own line total (base) for the same side; Lumpsum is flat;
-// everything else is a per-unit or per-count rate via calcFeeTotal().
-function feeAmountFor(f, base, qty, qtyUnit, convField){
-  const amt = parseNum(f.amount);
-  if(amt === null) return null;
-  const feeUnit = f.unit || 'Lumpsum';
-  if(feeUnit === 'Lumpsum') return amt;
-  if(feeUnit === 'Percentage') return base !== null ? (amt/100) * base : null;
-  return calcFeeTotal(f, qty, qtyUnit, convField);
-}
 // How a fee is charged, in words: "USD 0.00529/US gallon x 3,170.076",
 // "7% of product", "USD 50/truck x 3", or "Lumpsum".
-function feeBasisText(f, currency, qty, qtyUnit, convField){
+function feeBasisText(f, currency, qty, qtyUnit, convField, coversFeesAbove){
   const feeUnit = f.unit || 'Lumpsum';
   const amt = parseNum(f.amount);
   if(feeUnit === 'Lumpsum') return 'Lumpsum';
-  if(feeUnit === 'Percentage') return `${amt !== null ? formatNumberDisplay(String(amt)) : '?'}% of product`;
+  if(feeUnit === 'Percentage') return `${amt !== null ? formatNumberDisplay(String(amt)) : '?'}% of product${coversFeesAbove ? ' + fees above' : ''}`;
   const rate = `${currency} ${formatNumberDisplay(String(f.amount))}/${unitInText(feeUnit)}`;
   const count = unitKind(feeUnit) === 'integer'
     ? parseNum(f[convField])
@@ -8869,21 +8872,23 @@ function buildProfitSummaryHtmlForCurrentBlocks(costAdjustment){
 
     // Fee lines: each sale fee paired with the cost fee replicated from it
     // (same feeId), then any cost-only fees added on the Supply page.
+    const saleAmts = feeAmountsForSide(b, 'sale', saleQty, saleTotal);
+    const costAmts = feeAmountsForSide(b, 'cost', buyQty, buyTotal);
     const fees = [];
-    const costFees = (b.costFees||[]).filter(f => parseNum(f.amount) !== null);
+    const costFees = (b.costFees||[]).map((f,i) => ({f, i})).filter(x => parseNum(x.f.amount) !== null);
     const usedCost = new Set();
-    (b.fees||[]).forEach(f=>{
+    (b.fees||[]).forEach((f, si)=>{
       if(parseNum(f.amount) === null) return;
-      const ci = f.feeId ? costFees.findIndex((c,i) => !usedCost.has(i) && c.feeId === f.feeId) : -1;
+      const ci = f.feeId ? costFees.findIndex((c,k) => !usedCost.has(k) && c.f.feeId === f.feeId) : -1;
       if(ci >= 0) usedCost.add(ci);
-      fees.push({sale: f, cost: ci >= 0 ? costFees[ci] : null});
+      fees.push({sale: f, saleIdx: si, cost: ci >= 0 ? costFees[ci].f : null, costIdx: ci >= 0 ? costFees[ci].i : -1});
     });
-    costFees.forEach((c,i)=>{ if(!usedCost.has(i)) fees.push({sale: null, cost: c}); });
+    costFees.forEach((c,k)=>{ if(!usedCost.has(k)) fees.push({sale: null, saleIdx: -1, cost: c.f, costIdx: c.i}); });
 
     let feesTotal = 0, costFeesTotal = 0, feesIncomplete = false;
-    const feeLines = fees.map(({sale, cost})=>{
-      const sellAmt = sale ? feeAmountFor(sale, saleTotal, saleQty, b.unit, 'sellingConversionFactor') : null;
-      const buyAmt = cost ? feeAmountFor(cost, buyTotal, buyQty, b.unit, 'costFeeConversionFactor') : null;
+    const feeLines = fees.map(({sale, saleIdx, cost, costIdx})=>{
+      const sellAmt = sale ? saleAmts[saleIdx] : null;
+      const buyAmt = cost ? costAmts[costIdx] : null;
       if(sale && sellAmt === null) feesIncomplete = true;
       if(cost && buyAmt === null) feesIncomplete = true;
       feesTotal += sellAmt || 0;
@@ -8891,8 +8896,8 @@ function buildProfitSummaryHtmlForCurrentBlocks(costAdjustment){
       const feeProfit = needsExchangeRate ? null : (sellAmt || 0) - (buyAmt || 0) * rate;
       return {
         label: (sale && sale.description) || (cost && cost.description) || 'Fee',
-        sellBasis: sale ? feeBasisText(sale, sellCurrency, saleQty, b.unit, 'sellingConversionFactor') : null,
-        buyBasis: cost ? feeBasisText(cost, buyCurrency, buyQty, b.unit, 'costFeeConversionFactor') : null,
+        sellBasis: sale ? feeBasisText(sale, sellCurrency, saleQty, b.unit, 'sellingConversionFactor', percentFeeHasFeesAbove(b.fees||[], saleIdx)) : null,
+        buyBasis: cost ? feeBasisText(cost, buyCurrency, buyQty, b.unit, 'costFeeConversionFactor', percentFeeHasFeesAbove(b.costFees||[], costIdx)) : null,
         sale: !!sale, cost: !!cost, sellAmt, buyAmt, feeProfit
       };
     });
@@ -10202,18 +10207,18 @@ function computeInvoiceData(forceType){
       // relevant to a Commission Invoice (which is specifically about the
       // per-product margin, not pass-through charges).
       if(!isCommission){
-        (b.fees||[]).forEach(f=>{
+        const invFeeAmts = feeAmountsForSide(b, 'sale', saleQty, amount);
+        (b.fees||[]).forEach((f, fi)=>{
           const amt = parseNum(f.amount);
           if(amt === null) return;
           const feeUnit = f.unit || 'Lumpsum';
           if(feeUnit === 'Lumpsum'){
             rows.push({label: f.description || 'Fee', spec:'', qty:null, unit:'', unitPrice:null, amount: amt, excluded:false, currency: b.currency});
           } else if(feeUnit === 'Percentage'){
-            const base = amount;
-            const feeAmt = base !== null ? (amt/100)*base : null;
-            rows.push({label: (f.description||'Fee') + ` (${amt}%)`, spec:'', qty:null, unit:'', unitPrice:null, amount: feeAmt, excluded: feeAmt===null, currency: b.currency});
+            const feeAmt = invFeeAmts[fi];
+            rows.push({label: (f.description||'Fee') + ` (${amt}%)`, spec: percentFeeHasFeesAbove(b.fees||[], fi) ? 'on product + fees above' : '', qty:null, unit:'', unitPrice:null, amount: feeAmt, excluded: feeAmt===null, currency: b.currency});
           } else {
-            const feeTotal = calcFeeTotal(f, saleQty, unit, 'sellingConversionFactor');
+            const feeTotal = invFeeAmts[fi];
             // Quantity shown in the fee's own unit (a per-US-gallon tax on a
             // litres order shows the gallons it's charged on).
             const feeQtyConv = unitKind(feeUnit) === 'integer' ? parseNum(f.sellingConversionFactor) : qtyInUnit(saleQty, unit, feeUnit, f.sellingConversionFactor);
