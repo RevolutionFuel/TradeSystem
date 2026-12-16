@@ -1612,7 +1612,22 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
             <fieldset>
               <legend>Invoice type</legend>
               <div id="invoiceTypeGroup"></div>
-              <div class="hint">Invoice and Proforma Invoice are addressed to the customer at full selling price. Commission Invoice is addressed to the <b>supplier</b>, with unit prices calculated as the margin (selling price minus purchase price) on each product.</div>
+              <div class="hint">Invoice and Proforma Invoice are addressed to the customer at full selling price. Commission Invoice is addressed to the <b>supplier</b>, with unit prices calculated as the margin (selling price minus purchase price) on each product. Interest Invoice charges late payment interest on the original invoice.</div>
+            </fieldset>
+
+            <fieldset id="interestInvoiceFieldset" style="display:none;">
+              <legend>Interest invoice</legend>
+              <div class="field">
+                <label for="interestInvoiceSelect">Interest invoice</label>
+                <select id="interestInvoiceSelect" onchange="onInterestInvoiceSelect()"></select>
+              </div>
+              <div class="row">
+                <div class="field"><label for="interestDays">Days of interest</label><input type="text" inputmode="numeric" id="interestDays" oninput="this.value=this.value.replace(/[^0-9]/g,''); onInterestFieldChange()"></div>
+                <div class="field"><label for="interestOutstanding">Amount outstanding</label><input type="text" inputmode="decimal" id="interestOutstanding" oninput="sanitizeDecimal(this); onInterestFieldChange()"></div>
+              </div>
+              <label class="opt-inline"><input type="checkbox" id="interestAdminFee" onchange="onInterestFieldChange(true)"> Include 5% administration fee</label>
+              <div class="hint" id="interestInvoiceHint" style="margin-top:6px;"></div>
+              <div class="hint">2.8% per 30-day period, pro rata. Leave days blank to charge from the original due date to today, and the amount blank to charge on the full original invoice total (fill it in if part has been paid).</div>
             </fieldset>
 
             <fieldset>
@@ -2590,7 +2605,7 @@ async function generatePdfViaBackend(docType, html){
     // its own separate document rather than overwriting one another under
     // one generic "invoice" file - detected here so every existing caller
     // of this function needs no changes at all.
-    body: JSON.stringify({ orderId: currentOrderDbId, docType, invoiceType: docType === 'invoice' ? getInvoiceType() : null, html: cleanedHtml })
+    body: JSON.stringify({ orderId: currentOrderDbId, docType, invoiceType: docType === 'invoice' ? getInvoiceType() : null, interestLetter: (docType === 'invoice' && getInvoiceType() === 'interest') ? interestInvoiceLetter : null, html: cleanedHtml })
   });
   let res;
   try{
@@ -2668,6 +2683,7 @@ async function draftInOutlookGeneric(opts){
     // Saved before drafting, so a PDF made for the draft is stored against
     // this order and any order number waiting to be assigned is the real one.
     await saveOrderForEmailAction();
+    if(opts.beforeOutput && !(await opts.beforeOutput())){ if(btn){ btn.disabled = false; btn.textContent = originalLabel; } return; }
     if(btn){ btn.disabled = true; btn.textContent = 'Drafting...'; }
     const token = await getGraphToken();
     const { toEmails, ccEmails: pickedCcEmails } = await resolveSelectedContactEmails(opts.page);
@@ -2690,6 +2706,7 @@ async function draftInOutlookGeneric(opts){
       try{
         const html = opts.pdfDocType === 'invoice' ? buildInvoicePdfHtml() : buildPdfQuotationHtml(opts.pdfDocType);
         const result = await generatePdfViaBackend(opts.pdfDocType, html);
+        if(opts.pdfDocType === 'invoice') noteInterestPdfStored(result);
         attachments.push({
           '@odata.type': '#microsoft.graph.fileAttachment',
           name: pdfDisplayFilename(opts.pdfDocType),
@@ -2865,8 +2882,9 @@ function draftInvoiceInOutlook(){
   return draftInOutlookGeneric({
     btnId: 'draftInvoiceOutlookBtn', openCheckboxId: 'openDraftToSendInvoice',
     page: 'invoice', buildHtml: buildInvoiceEmailHtml,
-    subject: buildDraftSubject('Fuel Invoice', true),
-    pdfDocType: 'invoice', alwaysAttachPdf: true
+    subject: buildDraftSubject(getInvoiceType() === 'interest' ? 'Interest Invoice' : 'Fuel Invoice', true),
+    pdfDocType: 'invoice', alwaysAttachPdf: true,
+    beforeOutput: prepareInterestInvoiceForOutput
   });
 }
 function showReleaseNotes(){
@@ -3611,11 +3629,7 @@ async function init(){
   buildRadioGroup('signatureGroup', 'signature', SIGNATURE_OPTIONS, defaultSignatureFor('quote'));
   buildRadioGroup('supSignatureGroup', 'supSignature', SIGNATURE_OPTIONS, defaultSignatureFor('supply'), 'renderSupply');
   buildRadioGroup('custSignatureGroup', 'custSignature', SIGNATURE_OPTIONS, defaultSignatureFor('customer'), 'renderCustomer');
-  buildRadioGroup('invoiceTypeGroup', 'invoiceType', [
-    {value:'invoice', label:'Invoice — addressed to customer, full selling price'},
-    {value:'proforma', label:'Proforma Invoice — same as Invoice, marked as proforma'},
-    {value:'commission', label:'Commission Invoice — addressed to supplier, margin as unit price'}
-  ], 'invoice', 'renderInvoicePreviewOnly');
+  buildRadioGroup('invoiceTypeGroup', 'invoiceType', invoiceTypeOptions(), 'invoice', 'renderInvoicePreviewOnly');
   buildRadioGroup('invoiceSignatureGroup', 'invoiceSignature', SIGNATURE_OPTIONS, defaultSignatureFor('invoice'), 'renderInvoicePreviewOnly');
   Object.keys(SIGNATURE_PAGES).forEach(updateSignatureSummary);
 
@@ -5685,6 +5699,8 @@ async function loadOrderFromDatabase(id, ticket){
   await applyQuoteState(details);
   if(!isCurrentOrderLoad(t)) return false;
   currentOrderDbId = row.id;
+  interestInvoiceLetter = ''; interestAdminFeeManuallySet = false;
+  loadInterestInvoices(); // async; refreshes the Invoice page and Summary tab when it lands
   currentOrderAmountReceived = row.amount_received;
   currentOrderReceivedDate = row.received_date;
   currentOrderSupplierPaidDate = row.paid_date;
@@ -9842,10 +9858,239 @@ function copyOrderForSpreadsheetInvoiced(btnEl){
 // bill-to addressing, line items (with the commission-vs-sale quantity and
 // cross-currency exclusion logic), currency, total, invoice number, and due
 // date all computed once here.
-function computeInvoiceData(){
-  const invType = getInvoiceType();
+// ============ INTEREST INVOICES (16 Dec 2026) ============
+// Late-payment interest raised against the original invoice, per the terms
+// printed on every invoice: 2.8% per 30-day period, pro rata for part
+// periods, plus an optional 5% administration fee once more than 30 days
+// overdue. Each one is numbered with the order number plus the next free
+// letter (RF1000B, RF1000C, ...) - A being the original invoice - and kept
+// in the interest_invoices table, its PDF stored beside the original
+// invoice's (<order id>/interest-B.pdf). Interest and the admin fee are both
+// charged on the amount outstanding (by default the original invoice
+// total); neither compounds on the other.
+const INTEREST_RATE_PCT = 2.8;
+const INTEREST_PERIOD_DAYS = 30;
+const INTEREST_ADMIN_FEE_PCT = 5;
+let interestInvoices = [];        // this order's raised interest invoices, by letter
+let interestInvoiceLetter = '';   // '' = a new one (takes the next free letter when raised)
+let interestAdminFeeManuallySet = false;
+function invoiceTypeOptions(){ return [
+  {value:'invoice', label:'Invoice — addressed to customer, full selling price'},
+  {value:'proforma', label:'Proforma Invoice — same as Invoice, marked as proforma'},
+  {value:'commission', label:'Commission Invoice — addressed to supplier, margin as unit price'},
+  {value:'interest', label:'Interest Invoice — late payment interest on the original invoice'}
+]; }
+function invoiceTypeTitle(t){
+  return t === 'proforma' ? 'Proforma Invoice' : t === 'commission' ? 'Commission Invoice' : t === 'interest' ? 'Interest Invoice' : 'Invoice';
+}
+function invoiceTypeNoun(t){ return invoiceTypeTitle(t).toLowerCase(); }
+function nextInterestLetter(){
+  const used = new Set(interestInvoices.map(r => r.letter));
+  for(let c = 66; c <= 90; c++){ const l = String.fromCharCode(c); if(!used.has(l)) return l; }
+  return null;
+}
+function currentInterestRecord(){
+  return interestInvoiceLetter ? interestInvoices.find(r => r.letter === interestInvoiceLetter) || null : null;
+}
+// Whole days from one ISO date to another (negative if before).
+function daysBetweenIso(fromIso, toIso){
+  if(!fromIso || !toIso) return null;
+  const a = new Date(fromIso + 'T00:00:00'), b = new Date(toIso + 'T00:00:00');
+  return Math.round((b - a) / 86400000);
+}
+async function loadInterestInvoices(){
+  interestInvoices = [];
+  if(!isRealUuid(currentOrderDbId) || !window.TS || !window.TS.getClient) return;
+  const orderId = currentOrderDbId;
+  try{
+    const { data, error } = await window.TS.getClient().from('interest_invoices').select('*').eq('order_id', orderId).order('letter');
+    if(error) throw error;
+    if(orderId !== currentOrderDbId) return; // another order was opened meanwhile
+    interestInvoices = data || [];
+  }catch(e){ console.error('TS: loadInterestInvoices failed', e); }
+  if(interestInvoiceLetter && !currentInterestRecord()) interestInvoiceLetter = '';
+  renderInterestInvoiceFields();
+  if(document.getElementById('summaryContent')) renderSummary();
+}
+function resetInterestInvoiceState(){
+  interestInvoices = [];
+  interestInvoiceLetter = '';
+  interestAdminFeeManuallySet = false;
+  ['interestDays','interestOutstanding'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+}
+// The original invoice's figures, whatever invoice type is on screen.
+function originalInvoiceFacts(){
+  const inv = computeInvoiceData('invoice');
+  return { number: inv.invoiceNumber, total: inv.total, currency: inv.currency, dueIso: isoDate(inv.dueDateObj) };
+}
+// Everything the interest invoice prints, from the form (blank = default).
+function computeInterestFigures(){
+  const orig = originalInvoiceFacts();
+  const rec = currentInterestRecord();
+  const asAtIso = rec && rec.invoice_date ? rec.invoice_date : isoDate(new Date());
+  const overdue = daysBetweenIso(orig.dueIso, asAtIso);
+  const defaultDays = overdue !== null && overdue > 0 ? overdue : 0;
+  const daysVal = parseNum(fv('interestDays'));
+  const days = daysVal !== null ? Math.max(0, Math.round(daysVal)) : defaultDays;
+  const outVal = parseNum(fv('interestOutstanding'));
+  const outstanding = outVal !== null ? outVal : orig.total;
+  const adminEl = document.getElementById('interestAdminFee');
+  const includeAdmin = adminEl ? adminEl.checked : days > 30;
+  const r2 = v => Math.round(v * 100) / 100;
+  const interestAmount = r2(outstanding * (INTEREST_RATE_PCT / 100) * (days / INTEREST_PERIOD_DAYS));
+  const adminFee = includeAdmin ? r2(outstanding * INTEREST_ADMIN_FEE_PCT / 100) : 0;
+  return {
+    orig, asAtIso, overdue, defaultDays, days, outstanding, includeAdmin,
+    interestAmount, adminFee, total: r2(interestAmount + adminFee),
+    letter: interestInvoiceLetter || nextInterestLetter()
+  };
+}
+// Interest invoice version of computeInvoiceData(): same addressing, vessel
+// and delivery details as the original invoice, its own lines and number.
+function computeInterestInvoiceData(){
+  const base = computeInvoiceData('invoice');
+  const f = computeInterestFigures();
+  const cur = base.currency;
+  const orderRef = fv('orderNumberInvoice') || fv('quoteRef') || '';
+  let invoiceNumber = base.invoiceNumber;
+  if(orderRef && f.letter && invoiceNumber.startsWith(orderRef)) invoiceNumber = orderRef + f.letter + invoiceNumber.slice(orderRef.length);
+  const amt = v => `${currencyDisplayName(cur)} ${formatNumberDisplay(v.toFixed(2))}`;
+  const rows = [{
+    label: 'Late payment interest',
+    spec: `${INTEREST_RATE_PCT}% per ${INTEREST_PERIOD_DAYS}-day period, pro rata, on ${amt(f.outstanding)} outstanding`,
+    qty: f.days, unit: f.days === 1 ? 'Day' : 'Days', unitPrice: null, amount: f.interestAmount, excluded: false, currency: cur
+  }];
+  if(f.includeAdmin) rows.push({
+    label: 'Administration fee',
+    spec: `${INTEREST_ADMIN_FEE_PCT}% of ${amt(f.outstanding)} outstanding more than 30 days past the due date`,
+    qty: null, unit: '', unitPrice: null, amount: f.adminFee, excluded: false, currency: cur
+  });
+  const invDate = new Date(f.asAtIso + 'T00:00:00');
+  return Object.assign({}, base, {
+    invType: 'interest', isInterest: true, isCommission: false, title: 'Interest Invoice',
+    rows, productRows: [], anyExcluded: false, total: f.total,
+    today: invDate, dueDateObj: invDate, invoiceNumber,
+    interest: Object.assign({}, f, { originalNumber: f.orig.number, originalDueIso: f.orig.dueIso, currency: cur })
+  });
+}
+function renderInterestInvoiceFields(){
+  const fs = document.getElementById('interestInvoiceFieldset');
+  if(!fs) return;
+  const show = getInvoiceType() === 'interest';
+  fs.style.display = show ? '' : 'none';
+  if(!show) return;
+  const sel = document.getElementById('interestInvoiceSelect');
+  const orderRef = fv('orderNumberInvoice') || '';
+  const next = nextInterestLetter();
+  const opts = [`<option value="">${next ? `New interest invoice (will be ${escHtml(orderRef ? orderRef + next : 'letter ' + next)})` : 'No letters left (B–Z used)'}</option>`]
+    .concat(interestInvoices.map(r => `<option value="${escAttr(r.letter)}">${escHtml((orderRef || '') + r.letter)} — raised ${escHtml(formatDateForQuote(r.invoice_date))}, ${escHtml(r.currency || '')} ${escHtml(formatNumberDisplay(Number(r.total || 0).toFixed(2)))}</option>`));
+  sel.innerHTML = opts.join('');
+  sel.value = interestInvoiceLetter;
+  const f = computeInterestFigures();
+  const daysEl = document.getElementById('interestDays');
+  const outEl = document.getElementById('interestOutstanding');
+  daysEl.placeholder = String(f.defaultDays);
+  outEl.placeholder = f.orig.total.toFixed(2);
+  const adminEl = document.getElementById('interestAdminFee');
+  if(!interestAdminFeeManuallySet && !currentInterestRecord()) adminEl.checked = f.days > 30;
+  const hint = document.getElementById('interestInvoiceHint');
+  const due = f.orig.dueIso ? formatDateForQuote(f.orig.dueIso) : '(not set)';
+  const overdueText = f.overdue === null ? '' : f.overdue > 0 ? `${f.overdue} day${f.overdue === 1 ? '' : 's'} overdue as at ${formatDateForQuote(f.asAtIso)}` : `not yet overdue as at ${formatDateForQuote(f.asAtIso)}`;
+  const cur = f.orig.currency;
+  hint.innerHTML = `Original invoice <b>${escHtml(f.orig.number)}</b>, ${escHtml(cur)} ${escHtml(formatNumberDisplay(f.orig.total.toFixed(2)))}, due ${escHtml(due)}${overdueText ? ' — ' + escHtml(overdueText) : ''}.<br>`
+    + `Interest: ${escHtml(cur)} ${escHtml(formatNumberDisplay(f.outstanding.toFixed(2)))} × ${INTEREST_RATE_PCT}% × ${f.days}/${INTEREST_PERIOD_DAYS} = <b>${escHtml(cur)} ${escHtml(formatNumberDisplay(f.interestAmount.toFixed(2)))}</b>`
+    + (f.includeAdmin ? ` · Admin fee ${INTEREST_ADMIN_FEE_PCT}%: <b>${escHtml(cur)} ${escHtml(formatNumberDisplay(f.adminFee.toFixed(2)))}</b>` : '')
+    + ` · Total <b>${escHtml(cur)} ${escHtml(formatNumberDisplay(f.total.toFixed(2)))}</b>`
+    + (f.includeAdmin && f.overdue !== null && f.overdue <= 30 ? `<br><span style="color:#B3492E;">The terms only allow the admin fee once more than 30 days past the due date.</span>` : '')
+    + (!isRealUuid(currentOrderDbId) ? `<br><span style="color:#B3492E;">Save the order first — interest invoices are numbered and stored against the saved order.</span>` : '')
+    + (currentInterestRecord() ? `<br>Generating the PDF or a draft again updates ${escHtml(orderRef + interestInvoiceLetter)} with these figures (same number).` : `<br>The number is taken when you generate the PDF or a draft.`);
+}
+function onInterestInvoiceSelect(){
+  interestInvoiceLetter = fv('interestInvoiceSelect');
+  const rec = currentInterestRecord();
+  document.getElementById('interestDays').value = rec && rec.days !== null ? String(rec.days) : '';
+  document.getElementById('interestOutstanding').value = rec && rec.outstanding !== null ? String(Number(rec.outstanding)) : '';
+  document.getElementById('interestAdminFee').checked = rec ? !!rec.include_admin_fee : false;
+  interestAdminFeeManuallySet = !!rec;
+  renderInvoicePreviewOnly();
+}
+function onInterestFieldChange(isAdminBox){
+  if(isAdminBox) interestAdminFeeManuallySet = true;
+  renderInvoicePreviewOnly();
+}
+// Before an interest invoice's PDF or draft: take the next free letter (a
+// new one) or update the selected one with the figures on screen. Returns
+// false (after telling the person why) if it can't be raised.
+async function prepareInterestInvoiceForOutput(){
+  if(getInvoiceType() !== 'interest') return true;
+  if(!isRealUuid(currentOrderDbId) || !window.TS || !window.TS.getClient){
+    alert('Save the order first — interest invoices are numbered and stored against the saved order.');
+    return false;
+  }
+  const client = window.TS.getClient();
+  for(let attempt = 0; attempt < 3; attempt++){
+    const f = computeInterestFigures();
+    if(!f.letter){ alert('This order already has interest invoices B to Z — no letters left.'); return false; }
+    const isNew = !interestInvoiceLetter;
+    const record = {
+      order_id: currentOrderDbId, letter: f.letter,
+      invoice_number: computeInterestInvoiceData().invoiceNumber,
+      original_invoice_number: f.orig.number, original_due_date: f.orig.dueIso || null,
+      invoice_date: f.asAtIso, currency: f.orig.currency, outstanding: f.outstanding, days: f.days,
+      rate_pct: INTEREST_RATE_PCT, include_admin_fee: f.includeAdmin, admin_fee_pct: INTEREST_ADMIN_FEE_PCT,
+      interest_amount: f.interestAmount, admin_fee: f.adminFee, total: f.total, updated_at: new Date().toISOString()
+    };
+    const q = isNew
+      ? client.from('interest_invoices').insert(record).select().single()
+      : client.from('interest_invoices').update(record).eq('order_id', currentOrderDbId).eq('letter', f.letter).select().single();
+    const { data, error } = await q;
+    if(!error){
+      interestInvoices = interestInvoices.filter(r => r.letter !== data.letter).concat([data]).sort((a,b) => a.letter < b.letter ? -1 : 1);
+      interestInvoiceLetter = data.letter;
+      interestAdminFeeManuallySet = true;
+      document.getElementById('interestDays').value = String(data.days);
+      document.getElementById('interestOutstanding').value = String(Number(data.outstanding));
+      renderInvoicePreviewOnly();
+      return true;
+    }
+    // Letter taken meanwhile (e.g. the other broker raised one) - reload and take the next.
+    if(isNew && error.code === '23505'){
+      const { data: rows } = await client.from('interest_invoices').select('*').eq('order_id', currentOrderDbId).order('letter');
+      interestInvoices = rows || interestInvoices;
+      continue;
+    }
+    alert('Could not save the interest invoice: ' + (error.message || 'unknown error'));
+    return false;
+  }
+  alert('Could not get a free letter for the interest invoice — please try again.');
+  return false;
+}
+async function openStoredInterestPdf(letter){
+  const rec = interestInvoices.find(r => r.letter === letter);
+  if(!rec || !rec.pdf_path || !window.TS || !window.TS.getInvoicePdfUrl) return;
+  try{ window.open(await window.TS.getInvoicePdfUrl(rec.pdf_path), '_blank'); }
+  catch(e){ alert('Could not open the stored PDF: ' + (e && e.message ? e.message : 'unknown error')); }
+}
+// After a PDF comes back: remember where it was stored.
+function noteInterestPdfStored(result){
+  if(!result || !result.path || getInvoiceType() !== 'interest') return;
+  const rec = currentInterestRecord();
+  if(rec){
+    rec.pdf_path = result.path;
+    // Older generate-pdf builds don't record it on the row themselves.
+    if(!result.interestLetter && window.TS && window.TS.getClient){
+      window.TS.getClient().from('interest_invoices').update({ pdf_path: result.path }).eq('id', rec.id).then(()=>{}, ()=>{});
+    }
+  }
+}
+
+// forceType: build a specific invoice type regardless of the one on screen
+// (the interest invoice needs the original invoice's figures).
+function computeInvoiceData(forceType){
+  const invType = forceType || getInvoiceType();
+  if(invType === 'interest') return computeInterestInvoiceData();
   const isCommission = invType === 'commission';
-  const title = invType === 'proforma' ? 'Proforma Invoice' : invType === 'commission' ? 'Commission Invoice' : 'Invoice';
+  const title = invoiceTypeTitle(invType);
 
   const vesselName = fv('vessel');
   const vesselRecord = VESSELS.find(v => v.name.trim().toLowerCase() === vesselName.trim().toLowerCase());
@@ -10087,6 +10332,7 @@ function buildInvoicePdfHtml(){
       </div>
       <div class="info-lines">
         <div><span class="label">Invoice Number:</span> ${escHtml(invoiceNumber)}</div>
+        ${inv.isInterest ? `<div><span class="label">Original Invoice:</span> ${escHtml(inv.interest.originalNumber)}</div><div><span class="label">Original Due Date:</span> ${escHtml(inv.interest.originalDueIso ? formatDateForQuote(inv.interest.originalDueIso) : '(not set)')}</div>` : ''}
         ${customerPoNum ? `<div><span class="label">Customer PO Number:</span> ${escHtml(customerPoNum)}</div>` : ''}
         <div><span class="label">Date of Invoice:</span> ${escHtml(formatDateForQuote(isoDate(today)))}</div>
         <div>&nbsp;</div>
@@ -10094,7 +10340,7 @@ function buildInvoicePdfHtml(){
         <div><span class="label">Vessel:</span> ${escHtml(vesselName || '(not set)')}</div>
         <div><span class="label">${inv.multiDelivery ? 'Locations of Delivery' : 'Location of Delivery'}:</span> ${escHtml(locationOfDelivery || '(not set)')}</div>
         <div>&nbsp;</div>
-        <div><span class="label">Payment Terms:</span> ${escHtml(getPaymentLine() || '(not set)')}</div>
+        <div><span class="label">Payment Terms:</span> ${escHtml(inv.isInterest ? 'Due on receipt' : (getPaymentLine() || '(not set)'))}</div>
         <div><span class="label">Payment Due Date:</span> ${escHtml(formatDateForQuote(isoDate(dueDateObj)))}</div>
         <div>&nbsp;</div>
         <div style="margin-top:10px;"><span class="label">Order Currency:</span> <b>${escHtml(currencyDisplayName(currency))}</b></div>
@@ -10109,7 +10355,7 @@ function buildInvoicePdfHtml(){
       </tbody>
     </table>
     ${anyExcluded ? `<div style="font-size:7.5pt; color:#B3492E; margin-top:6px;">* Excluded \u2014 purchase and selling currencies differ and no exchange rate has been entered on the Supply Confirmation page.</div>` : ''}
-    ${getTaxStatusForInvoice() ? `<div style="font-size:8.5pt; margin-top:6px;"><b>Tax Status:</b> ${escHtml(getTaxStatusForInvoice())}</div>` : ''}
+    ${!inv.isInterest && getTaxStatusForInvoice() ? `<div style="font-size:8.5pt; margin-top:6px;"><b>Tax Status:</b> ${escHtml(getTaxStatusForInvoice())}</div>` : ''}
 
     <div class="due-line">Please make payment on or before: <b>${escHtml(formatDateForQuote(isoDate(dueDateObj)))}</b></div>
 
@@ -10150,13 +10396,15 @@ function buildInvoiceEmailHtml(){
   const ul = (items) => items.length ? `<ul style="${TXT} margin:0; padding-left:20pt; mso-margin-top-alt:0; mso-margin-bottom-alt:0;">${items.map(li=>`<li style="margin:0; mso-margin-top-alt:0; mso-margin-bottom-alt:0; line-height:100%;">${li}</li>`).join('')}</ul>` : '';
 
   const greeting = invoiceGreeting();
-  const docNoun = inv.invType === 'proforma' ? 'proforma invoice' : inv.invType === 'commission' ? 'commission invoice' : 'invoice';
+  const docNoun = invoiceTypeNoun(inv.invType);
 
   const parts = [];
   parts.push(p(escHtml(greeting)));
   parts.push(blank());
   parts.push(...hopeAllWellHtml(p, blank));
-  parts.push(p(`Please find attached your ${escHtml(docNoun)} for the following supply:`));
+  parts.push(p(inv.isInterest
+    ? `Please find attached interest invoice ${escHtml(inv.invoiceNumber)} for late payment of invoice ${escHtml(inv.interest.originalNumber)}${inv.interest.originalDueIso ? `, which was due for payment on ${escHtml(formatDateForQuote(inv.interest.originalDueIso))}` : ''}, for the following supply:`
+    : `Please find attached your ${escHtml(docNoun)} for the following supply:`));
   parts.push(blank());
 
   const detailItems = [];
@@ -10183,21 +10431,31 @@ function buildInvoiceEmailHtml(){
     parts.push(blank());
   });
 
+  if(inv.isInterest){
+    const I = inv.interest, cur = currencyDisplayName(inv.currency);
+    const items = [
+      `<b>Amount outstanding:</b> ${escHtml(cur)} ${escHtml(formatNumberDisplay(I.outstanding.toFixed(2)))}`,
+      `<b>Interest:</b> ${INTEREST_RATE_PCT}% per ${INTEREST_PERIOD_DAYS} days × ${I.days} day${I.days === 1 ? '' : 's'} = ${escHtml(cur)} ${escHtml(formatNumberDisplay(I.interestAmount.toFixed(2)))}`
+    ];
+    if(I.includeAdmin) items.push(`<b>Administration fee (${INTEREST_ADMIN_FEE_PCT}%):</b> ${escHtml(cur)} ${escHtml(formatNumberDisplay(I.adminFee.toFixed(2)))}`);
+    parts.push(ul(items));
+    parts.push(blank());
+  }
   const totalsItems = [
-    `<b>Due Date:</b> ${escHtml(formatDateForQuote(isoDate(inv.dueDateObj)))}`,
+    inv.isInterest ? `<b>Due Date:</b> on receipt` : `<b>Due Date:</b> ${escHtml(formatDateForQuote(isoDate(inv.dueDateObj)))}`,
     `<b>Invoice Total:</b> ${escHtml(currencyDisplayName(inv.currency))} ${escHtml(formatNumberDisplay(inv.total.toFixed(2)))}`
   ];
   parts.push(ul(totalsItems));
   parts.push(blank());
   if(inv.anyExcluded) parts.push(p(`<i style="color:#B3492E;">* One or more products couldn't be fully priced \u2014 see the PDF for details.</i>`, 10));
 
-  const invTaxStatus = getTaxStatusForInvoice();
+  const invTaxStatus = inv.isInterest ? '' : getTaxStatusForInvoice();
   if(invTaxStatus){
     parts.push(p(`<b>Tax Status:</b> ${escHtml(invTaxStatus)}`));
     parts.push(blank());
   }
 
-  parts.push(p('Thank you again and we look forward to being of assistance with your future requirements.'));
+  parts.push(p(inv.isInterest ? 'We would be grateful if you could arrange payment of this and any amount still outstanding at your earliest convenience.' : 'Thank you again and we look forward to being of assistance with your future requirements.'));
   parts.push(blank());
 
   const sigKey = getInvoiceSignatureKey();
@@ -10219,10 +10477,12 @@ function buildInvoiceEmailHtml(){
 function buildInvoiceEmailPlainText(){
   const inv = computeInvoiceData();
   const greeting = invoiceGreeting();
-  const docNoun = inv.invType === 'proforma' ? 'proforma invoice' : inv.invType === 'commission' ? 'commission invoice' : 'invoice';
+  const docNoun = invoiceTypeNoun(inv.invType);
 
   const lines = [];
-  lines.push(greeting, '', ...hopeAllWellLines(), `Please find attached your ${docNoun} for the following supply:`, '');
+  lines.push(greeting, '', ...hopeAllWellLines(), inv.isInterest
+    ? `Please find attached interest invoice ${inv.invoiceNumber} for late payment of invoice ${inv.interest.originalNumber}${inv.interest.originalDueIso ? ', which was due for payment on ' + formatDateForQuote(inv.interest.originalDueIso) : ''}, for the following supply:`
+    : `Please find attached your ${docNoun} for the following supply:`, '');
   const detailLines = [];
   if(inv.vesselName) detailLines.push('- Vessel: ' + inv.vesselName);
   if(inv.multiDelivery){
@@ -10243,18 +10503,25 @@ function buildInvoiceEmailPlainText(){
     lines.push('');
   });
 
-  lines.push('- Due Date: ' + formatDateForQuote(isoDate(inv.dueDateObj)));
+  if(inv.isInterest){
+    const I = inv.interest;
+    lines.push('- Amount outstanding: ' + inv.currency + ' ' + formatNumberDisplay(I.outstanding.toFixed(2)));
+    lines.push('- Interest: ' + INTEREST_RATE_PCT + '% per ' + INTEREST_PERIOD_DAYS + ' days x ' + I.days + ' day' + (I.days === 1 ? '' : 's') + ' = ' + inv.currency + ' ' + formatNumberDisplay(I.interestAmount.toFixed(2)));
+    if(I.includeAdmin) lines.push('- Administration fee (' + INTEREST_ADMIN_FEE_PCT + '%): ' + inv.currency + ' ' + formatNumberDisplay(I.adminFee.toFixed(2)));
+    lines.push('');
+  }
+  lines.push('- Due Date: ' + (inv.isInterest ? 'on receipt' : formatDateForQuote(isoDate(inv.dueDateObj))));
   lines.push('- Invoice Total: ' + inv.currency + ' ' + formatNumberDisplay(inv.total.toFixed(2)));
   if(inv.anyExcluded) lines.push('', "* One or more products couldn't be fully priced — see the PDF for details.");
   lines.push('');
 
-  const invTaxStatusPlain = getTaxStatusForInvoice();
+  const invTaxStatusPlain = inv.isInterest ? '' : getTaxStatusForInvoice();
   if(invTaxStatusPlain){
     lines.push('Tax Status: ' + invTaxStatusPlain);
     lines.push('');
   }
 
-  lines.push('Thank you again and we look forward to being of assistance with your future requirements.');
+  lines.push(inv.isInterest ? 'We would be grateful if you could arrange payment of this and any amount still outstanding at your earliest convenience.' : 'Thank you again and we look forward to being of assistance with your future requirements.');
   lines.push('');
 
   const sigKey = getInvoiceSignatureKey();
@@ -10374,8 +10641,10 @@ async function openInvoicePdf(btnEl){
   if(btn){ btn.disabled = true; btn.textContent = 'Generating PDF...'; }
   try{
     await refreshOrderFromRecords(); // latest vessel/contact details into this invoice
+    if(!(await prepareInterestInvoiceForOutput())) return;
     const html = buildInvoicePdfHtml();
     const result = await generatePdfViaBackend('invoice', html);
+    noteInterestPdfStored(result);
     const blob = base64ToBlob(result.pdfBase64, 'application/pdf');
     await downloadPdfBlob(blob, pdfDisplayFilename('invoice'));
     if(result.path){ lastStoredPdfPaths[storageKeyFor('invoice')] = result.path; if(document.getElementById('summaryContent')) renderSummary(); }
@@ -10527,10 +10796,20 @@ function renderInvoicePreviewOnly(){
   const ao = isMultiPort() ? supplyOptions[activeOptionIdx] : null;
   const invLegend = document.getElementById('supplierInvoiceLegend');
   if(invLegend) invLegend.textContent = ao ? `Supplier's invoice & BDN — ${optionLabel(ao)}${ao.supplierName ? ' (' + ao.supplierName + ')' : ''}` : "Supplier's invoice & BDN";
+  renderInterestInvoiceFields();
   const el = document.getElementById('invoiceSummaryPreview');
   if(!el) return;
   const invType = getInvoiceType();
-  const title = invType === 'proforma' ? 'Proforma Invoice' : invType === 'commission' ? 'Commission Invoice' : 'Invoice';
+  const title = invoiceTypeTitle(invType);
+  if(invType === 'interest'){
+    const inv = computeInterestInvoiceData();
+    el.innerHTML = `<div class="pb-summary"><div class="pb-summary-title">Interest Invoice ${escHtml(inv.invoiceNumber)}</div>`
+      + inv.rows.map(r => `<div class="pb-summary-row"><span class="pb-summary-label">${escHtml(r.label)}:</span> ${escHtml(inv.currency)} ${escHtml(formatNumberDisplay(r.amount.toFixed(2)))}</div>`).join('')
+      + `<div class="pb-summary-row"><span class="pb-summary-label">Total:</span> <b>${escHtml(inv.currency)} ${escHtml(formatNumberDisplay(inv.total.toFixed(2)))}</b></div></div>`;
+    const profitEl = document.getElementById('profitSummaryInvoice');
+    if(profitEl) profitEl.innerHTML = '';
+    return;
+  }
   const rows = [];
   const addQtyRows = () => productBlocks.forEach(b=>{
     const d = productBlockText(b);
@@ -10580,11 +10859,7 @@ async function clearInvoiceFields(){
   document.getElementById('costAdjustmentDescription').value = '';
   document.getElementById('supplierInvoiceNumber').value = '';
   document.getElementById('includeTaxStatusInvoice').checked = true;
-  buildRadioGroup('invoiceTypeGroup', 'invoiceType', [
-    {value:'invoice', label:'Invoice — addressed to customer, full selling price'},
-    {value:'proforma', label:'Proforma Invoice — same as Invoice, marked as proforma'},
-    {value:'commission', label:'Commission Invoice — addressed to supplier, margin as unit price'}
-  ], 'invoice', 'renderInvoicePreviewOnly');
+  buildRadioGroup('invoiceTypeGroup', 'invoiceType', invoiceTypeOptions(), 'invoice', 'renderInvoicePreviewOnly');
   invoiceSignatureManuallySet = false;
   buildRadioGroup('invoiceSignatureGroup', 'invoiceSignature', SIGNATURE_OPTIONS, defaultSignatureFor('invoice'), 'renderInvoicePreviewOnly');
   syncInvoiceSignatureFromCustomer();
@@ -10649,7 +10924,8 @@ function pdfDisplayFilename(docType){
   let label = { quotation:'Quotation', supplier:'Nomination', customer:'Confirmation', invoice:'Invoice' }[docType] || 'Document';
   if(docType === 'invoice'){
     const invType = getInvoiceType();
-    label = invType === 'proforma' ? 'Proforma Invoice' : invType === 'commission' ? 'Commission Invoice' : 'Invoice';
+    label = invoiceTypeTitle(invType);
+    if(invType === 'interest' && interestInvoiceLetter) label += ' ' + interestInvoiceLetter;
   }
   const parts = [orderNum, vessel, port, label].filter(Boolean).map(safeFilenameText).filter(Boolean);
   return (parts.join(' ') || 'Document') + '.pdf';
@@ -12792,6 +13068,7 @@ async function clearOrder(){
   vesselFieldsManuallySet = {};
   clearOrderNumberPendingPlaceholder();
   lastStoredPdfPaths = { quotation:null, supplier:null, customer:null, invoice:null, proforma:null, commission:null };
+  resetInterestInvoiceState();
   // Contact selections (both "to" and "cc") — previously missing from this
   // reset entirely, same bug pattern as the reminder fields further below:
   // picking contacts on one enquiry, then starting a new one, would
@@ -12921,11 +13198,7 @@ async function clearOrder(){
   buildRadioGroup('custSignoffGroup', 'custSignoff', CUSTOMER_SIGNOFF_OPTIONS.map((t,i)=>({value:'cs'+i, label:t})).concat([{value:'custom', label:'Custom:', custom:true, customId:'custSignoffCustom'}]), 'cs0', 'renderCustomer');
   buildRadioGroup('supSignatureGroup', 'supSignature', SIGNATURE_OPTIONS, defaultSignatureFor('supply'), 'renderSupply');
   buildRadioGroup('custSignatureGroup', 'custSignature', SIGNATURE_OPTIONS, defaultSignatureFor('customer'), 'renderCustomer');
-  buildRadioGroup('invoiceTypeGroup', 'invoiceType', [
-    {value:'invoice', label:'Invoice — addressed to customer, full selling price'},
-    {value:'proforma', label:'Proforma Invoice — same as Invoice, marked as proforma'},
-    {value:'commission', label:'Commission Invoice — addressed to supplier, margin as unit price'}
-  ], 'invoice', 'renderInvoicePreviewOnly');
+  buildRadioGroup('invoiceTypeGroup', 'invoiceType', invoiceTypeOptions(), 'invoice', 'renderInvoicePreviewOnly');
   buildRadioGroup('invoiceSignatureGroup', 'invoiceSignature', SIGNATURE_OPTIONS, defaultSignatureFor('invoice'), 'renderInvoicePreviewOnly');
   Object.keys(SIGNATURE_PAGES).forEach(updateSignatureSummary);
   renderNotesGroup();
@@ -13746,7 +14019,7 @@ async function renderSummary(){
     const started = orderStatusFlags.invoiced;
     const invTypeEl = document.querySelector('input[name="invoiceType"]:checked');
     let body = '';
-    body += summaryField('Invoice type', invTypeEl ? escHtml(cap(invTypeEl.value)) : '');
+    body += summaryField('Invoice type', invTypeEl ? escHtml(invoiceTypeTitle(invTypeEl.value)) : '');
     body += summaryField('Final ETA', escHtml(formatDateForQuote(fv('finalETA'))));
     // Each invoice type generated gets its own link - a Proforma and a
     // later Commission Invoice on the same order are separate documents,
@@ -13756,7 +14029,7 @@ async function renderSummary(){
       lastStoredPdfPaths.invoice ? `<button type="button" class="btn-ghost btn-sm" onclick="openStoredPdf('invoice')">Invoice</button>` : '',
       lastStoredPdfPaths.proforma ? `<button type="button" class="btn-ghost btn-sm" onclick="openStoredPdf('proforma')">Proforma</button>` : '',
       lastStoredPdfPaths.commission ? `<button type="button" class="btn-ghost btn-sm" onclick="openStoredPdf('commission')">Commission</button>` : ''
-    ].filter(Boolean);
+    ].concat(interestInvoices.filter(r => r.pdf_path).map(r => `<button type="button" class="btn-ghost btn-sm" onclick="openStoredInterestPdf('${escAttr(r.letter)}')" title="${escAttr((r.currency||'') + ' ' + Number(r.total||0).toFixed(2) + ', raised ' + formatDateForQuote(r.invoice_date))}">Interest ${escHtml(r.letter)}</button>`)).filter(Boolean);
     if(invoiceLinks.length) body += summaryField('Stored PDF' + (invoiceLinks.length > 1 ? 's' : ''), invoiceLinks.join(' '));
     // Payment tracking - editable only once the order has actually been
     // invoiced (before that there's nothing to have been paid yet) and
