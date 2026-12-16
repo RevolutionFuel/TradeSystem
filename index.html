@@ -441,13 +441,21 @@
   .sal-opt-label{font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink-soft);}
   legend{font-family:var(--disp); font-size:11.5px; text-transform:uppercase; letter-spacing:0.08em; color:var(--amber); padding:0 0 7px; width:100%; border-bottom:1px dashed var(--line); margin-bottom:10px;}
   .row{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+  /* Order number box + "Assign next": button sized and lined up with the input. */
+  .input-with-btn{display:flex; align-items:flex-end; gap:10px;}
+  .input-with-btn .field{flex:1 1 auto; min-width:0;}
+  .input-with-btn > button{flex:0 0 auto; height:35.5px; margin-bottom:9px; padding:0 14px; white-space:nowrap;}
+  /* Shaded option box inside a fieldset (e.g. Schedule reminder on Quote). */
+  .shaded-box{background:#F5F0E4; border:1px solid #DAD3C1; border-radius:8px; padding:10px 12px 2px;}
+  .shaded-box .opt-check{display:flex; align-items:center; gap:8px; font-weight:600; margin:0 0 8px;}
+  .shaded-box .opt-check input{margin:0;}
   .field{margin-bottom:9px;}
   label{display:block; font-size:10.5px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; color:var(--ink-soft); margin-bottom:4px;}
-  input[type=text], input[type=number], input[type=date], select, textarea{
+  input[type=text], input[type=number], input[type=date], input[type=datetime-local], select, textarea{
     width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px;
     font-family:var(--body); font-size:13.5px; color:var(--ink); background:#FEFDFB;
   }
-  input[type=date]{ min-height:35.5px; }
+  input[type=date], input[type=datetime-local]{ min-height:35.5px; }
   textarea{resize:vertical; min-height:54px;}
   input:focus, select:focus, textarea:focus{outline:2px solid var(--teal); outline-offset:1px; border-color:var(--teal);}
   .hint{font-size:10.5px; color:var(--ink-soft); margin-top:3px;}
@@ -1066,34 +1074,30 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
         </div>
         <div class="panel-body scroll-col" id="formCol">
 
-          <fieldset style="background:#F5F0E4; border:1px solid #DAD3C1;">
+          <fieldset>
             <legend>Schedule reminder</legend>
-            <div class="row" style="align-items:flex-start;">
-              <div class="field" style="flex:0 0 auto;">
-                <label style="display:flex; align-items:center; gap:6px; font-weight:600;">
-                  <input type="checkbox" id="reminderEnabled" onchange="onReminderToggle()"> Send reminder
-                </label>
-              </div>
-            </div>
+            <div class="shaded-box">
+            <label class="opt-check">
+              <input type="checkbox" id="reminderEnabled" onchange="onReminderToggle()"> Send reminder
+            </label>
             <div id="reminderDetailFields" style="display:none;">
               <div class="row">
                 <div class="field">
                   <label for="reminderDatetime">Date &amp; time</label>
                   <input type="datetime-local" id="reminderDatetime" oninput="onReminderFieldChange()">
                 </div>
-                <div class="field" style="flex:0 0 auto;">
-                  <label style="display:flex; align-items:center; gap:6px;">
+                <div class="field">
+                  <label class="opt-check" style="margin-top:23px; height:35.5px; font-weight:600;">
                     <input type="checkbox" id="reminderIsLocalTime" checked onchange="onReminderFieldChange()"> Local time (at the port)
                   </label>
                 </div>
               </div>
-              <div class="row">
-                <div class="field">
-                  <label for="reminderMessage">Message (optional \u2014 shown as the first line of the email)</label>
-                  <input type="text" id="reminderMessage" placeholder="e.g. Firm prices for this enquiry today">
-                </div>
+              <div class="field">
+                <label for="reminderMessage">Message (optional — shown as the first line of the email)</label>
+                <input type="text" id="reminderMessage" placeholder="e.g. Firm prices for this enquiry today">
               </div>
-              <div class="hint" id="reminderStatusHint"></div>
+              <div class="hint" id="reminderStatusHint" style="margin-bottom:8px;"></div>
+            </div>
             </div>
           </fieldset>
 
@@ -1284,9 +1288,9 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
 
             <fieldset>
               <legend>Order number</legend>
-              <div class="row">
+              <div class="input-with-btn">
                 <div class="field"><label for="orderNumberSupply">Order number</label><input type="text" id="orderNumberSupply" placeholder="e.g. RF1746" oninput="syncOrderNumber(this.value)"></div>
-                <button class="btn-ghost btn-sm" style="align-self:flex-end; margin-bottom:1px;" onclick="manuallyAssignNextOrderNumber()">Assign next</button>
+                <button class="btn-ghost btn-sm" onclick="manuallyAssignNextOrderNumber()">Assign next</button>
               </div>
               <div class="hint">Shared with Customer Confirmation. Only assign this once a quote actually progresses to an order — leave blank until then. The actual number isn't taken from the counter until the order is saved, so clicking this and not saving costs nothing.</div>
             </fieldset>
@@ -1474,9 +1478,9 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
 
             <fieldset>
               <legend>Order number</legend>
-              <div class="row">
+              <div class="input-with-btn">
                 <div class="field"><label for="orderNumberCustomer">Order number</label><input type="text" id="orderNumberCustomer" placeholder="e.g. RF1746" oninput="syncOrderNumber(this.value)"></div>
-                <button class="btn-ghost btn-sm" style="align-self:flex-end; margin-bottom:1px;" onclick="manuallyAssignNextOrderNumber()">Assign next</button>
+                <button class="btn-ghost btn-sm" onclick="manuallyAssignNextOrderNumber()">Assign next</button>
               </div>
               <div class="hint">Shared with Supply Confirmation. Only assign this once a quote actually progresses to an order — leave blank until then. The actual number isn't taken from the counter until the order is saved, so clicking this and not saving costs nothing.</div>
               <div class="field"><label for="customerPoNumber">Customer PO number <span style="font-weight:400; text-transform:none; color:var(--ink-soft);">(optional)</span></label><input type="text" id="customerPoNumber" placeholder="e.g. PO-4521"></div>
@@ -1627,9 +1631,9 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
 
             <fieldset>
               <legend>Order number</legend>
-              <div class="row">
+              <div class="input-with-btn">
                 <div class="field"><label for="orderNumberInvoice">Order number</label><input type="text" id="orderNumberInvoice" placeholder="e.g. RF1746" oninput="syncOrderNumber(this.value)"></div>
-                <button class="btn-ghost btn-sm" style="align-self:flex-end; margin-bottom:1px;" onclick="manuallyAssignNextOrderNumber()">Assign next</button>
+                <button class="btn-ghost btn-sm" onclick="manuallyAssignNextOrderNumber()">Assign next</button>
               </div>
               <div class="hint">Shared with Supply and Customer Confirmation.</div>
             </fieldset>
