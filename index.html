@@ -6864,6 +6864,33 @@ function summaryTotals(deals){
 function summarySectionHtml(title, tone, inner){
   return `<div class="dash-section"><div class="dash-section-head ${tone}"><span class="dash-head-title">${escHtml(title)}</span></div>${inner.join('')}</div>`;
 }
+// Enquiries won and lost (20 Dec 2026): every deal created in the year shown,
+// by what became of it, and why the lost ones were lost (the cancellation
+// reasons recorded since 19 Dec 2026).
+function summaryEnquiriesHtml(){
+  const createdMonth = r => String(r.createdAt || '').slice(0, 7);
+  const inYear = dashboardRows.filter(r => createdMonth(r) && summaryYearOf(createdMonth(r)) === summaryYearKey);
+  if(!inYear.length) return '';
+  const lost = inYear.filter(r => r.status === 'cancelled');
+  const won = inYear.filter(r => r.orderNumber && r.status !== 'cancelled');
+  const open = inYear.length - lost.length - won.length;
+  const rate = (won.length + lost.length) ? Math.round(100 * won.length / (won.length + lost.length)) : null;
+  const byReason = {};
+  lost.forEach(r => {
+    const sp = splitCancelReason(r.cancelReason);
+    const k = sp.choice || (sp.note ? 'Other (details given)' : 'No reason recorded');
+    byReason[k] = (byReason[k] || 0) + 1;
+  });
+  const reasons = Object.keys(byReason).sort((a, b) => byReason[b] - byReason[a] || a.localeCompare(b));
+  const tile = (label, value, note) => `<div class="sum-tile"><div class="sum-tile-label">${label}</div><div class="sum-tile-value">${value}</div>${note ? `<div class="sum-tile-note">${note}</div>` : ''}</div>`;
+  return summarySectionHtml('Enquiries \u00b7 ' + summaryYearLabel(summaryYearKey), 'navy', [
+    `<div class="sum-tiles">` + tile('Enquiries', String(inYear.length), 'created in this year') + tile('Won', String(won.length), 'became orders') +
+      tile('Lost', String(lost.length), 'cancelled') + tile('Win rate', rate === null ? '\u2014' : rate + '%', open ? open + ' still open' : 'none still open') + `</div>`,
+    lost.length ? `<div class="sum-table-wrap"><table class="sum-table"><thead><tr><th style="text-align:left;">Why deals were lost</th><th>Deals</th><th>Share</th></tr></thead><tbody>` +
+      reasons.map(k => `<tr><td style="text-align:left;">${escHtml(k)}</td><td>${byReason[k]}</td><td>${Math.round(100 * byReason[k] / lost.length)}%</td></tr>`).join('') +
+      `</tbody></table></div>` : ''
+  ]);
+}
 function setSummaryYearMode(mode){
   summaryYearMode = mode === 'financial' ? 'financial' : 'calendar';
   try{ localStorage.setItem('ts-summary-year-mode', summaryYearMode); }catch(e){ /* fine */ }
@@ -6961,6 +6988,7 @@ async function renderManageSummary(){
     allYears.map(y => { const t = summaryTotals(deals.filter(d => summaryYearOf(d.month) === y));
       return `<tr><td>${escHtml(summaryYearLabel(y))}${t.notInvoiced ? `<span class="sum-pill">${t.notInvoiced} not invoiced</span>` : ''}</td><td>${t.n}</td><td>${fmtGbp(t.turnover)}</td><td class="${t.profit < 0 ? 'sum-neg' : ''}">${fmtGbp(t.profit)}</td><td>${fmtMargin(t.profit, t.turnover)}</td></tr>`; }).join('') +
     `</tbody></table></div>`]));
+  parts.push(summaryEnquiriesHtml());
   parts.push(`<div class="sum-note">Counts every confirmed order that isn\u2019t cancelled, in the month of its delivery date. Orders not yet invoiced are included, marked \u201cnot invoiced\u201d, because their figures may still change. ` +
     `Turnover is the sale value, or the commission for deals billed by Commission Invoice. Gross profit is sale minus purchase, including any cost adjustment. ` +
     `Amounts in dollars and euros are converted to pounds at the European Central Bank rate for each delivery date, which is saved and doesn\u2019t change afterwards; deliveries still to come use the latest rate until their date.</div>`);
