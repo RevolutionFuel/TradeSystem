@@ -3255,7 +3255,7 @@ let cancelReasonColumnValue = null; // what orders.dead_cancelled_reason holds n
 // confirmed before this existed were backfilled from order_status_history.
 let orderConfirmedDate = '';
 function stampOrderConfirmed(){
-  if(!orderConfirmedDate) orderConfirmedDate = isoDate(new Date());
+  if(!orderConfirmedDate) orderConfirmedDate = londonIsoDate();
 }
 // Holds the resolved UTC instant for the scheduled reminder, computed
 // whenever the date/time or local-time toggle changes - kept separate from
@@ -3313,8 +3313,12 @@ async function onReminderFieldChange(){
   hint.textContent = 'Resolving local time\u2026';
   hint.style.color = 'var(--ink-soft)';
   try{
+    // Sends the signed-in session (N7, 19 Dec 2026): the function only answers staff.
+    const client = window.TS && window.TS.getClient && window.TS.getClient();
+    const { data: { session } } = client ? await client.auth.getSession() : { data:{ session:null } };
+    if(!session) throw new Error('Not signed in.');
     const res = await fetch('https://dxaajzdolalessivlseg.supabase.co/functions/v1/send-quote-reminder', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Authorization': 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ mode: 'resolve-utc', localDatetime, latitude: Number(port.latitude), longitude: Number(port.longitude) })
     });
     const result = await res.json();
@@ -3635,6 +3639,55 @@ async function loadList(key, seed){
   }catch(e){}
   return JSON.parse(JSON.stringify(seed));
 }
+// Supply Confirmation's operational notes (F1, 19 Dec 2026). They used to go
+// through loadList/saveList, which on the live site only ever had the seed
+// list and saved nothing: a note saved with the disk button was gone on the
+// next page load. They now live in operational_notes with context 'supply',
+// like the Quote notes ('quote'). If the table can't be reached, or has no
+// supply notes yet, the three standard notes are used.
+async function loadSupplyNotes(){
+  try{
+    const client = window.TS && window.TS.getClient && window.TS.getClient();
+    if(client && navigator.onLine){
+      const { data, error } = await client.from('operational_notes').select('id, text, def').eq('context', 'supply').is('deleted_at', null);
+      if(error) throw error;
+      if(data && data.length){
+        // The table has no order column: the standard notes first, in their
+        // usual order, then any saved ones alphabetically, so the list never shuffles.
+        const seedPos = t => { const i = SUPPLY_NOTES_SEED.findIndex(x => x.text === t); return i < 0 ? 99 : i; };
+        const list = data.map(n => ({ id:n.id, text:n.text, def:!!n.def }))
+          .sort((a, b) => (seedPos(a.text) - seedPos(b.text)) || a.text.localeCompare(b.text));
+        try{ localStorage.setItem('ts-supply-notes-cache', JSON.stringify(list)); }catch(e){ /* fine */ }
+        return list;
+      }
+    }
+  }catch(e){ console.warn('TS: supply notes could not be loaded - using the last copy on this device', e); }
+  try{ const c = JSON.parse(localStorage.getItem('ts-supply-notes-cache') || 'null'); if(Array.isArray(c) && c.length) return c; }catch(e){ /* fine */ }
+  return JSON.parse(JSON.stringify(SUPPLY_NOTES_SEED));
+}
+// Saves one new operational note to the shared table; returns true if it
+// reached the database. context is 'quote' or 'supply'.
+async function saveNewOperationalNote(note, context){
+  if(!window.TS || !window.TS.saveOperationalNote) return false;
+  try{
+    note.id = await window.TS.saveOperationalNote(note, context);
+    return true;
+  }catch(e){
+    console.error('TS: saving the note failed', e);
+    alert('The note couldn\u2019t be saved to the shared list just now (check your connection). It\u2019s still on this order as a one-off note.');
+    return false;
+  }
+}
+// When an order is reopened, a ticked note whose text is no longer in the
+// list (deleted, or saved on a device that never reached the database) is
+// kept as a one-off note, so the confirmation still says what was sent.
+function keepMissingTickedNotes(savedTexts, list, oneOffs){
+  const known = new Set(list.map(n => n.text));
+  const missing = (savedTexts || []).filter(t => t && !known.has(t) && !oneOffs.includes(t));
+  if(!missing.length) return oneOffs;
+  const kept = oneOffs.filter(t => String(t || '').trim());
+  return kept.concat(missing);
+}
 async function saveList(key, data){
   try{ if(window.storage) await window.storage.set(key, JSON.stringify(data), false); }catch(e){ console.error(e); }
 }
@@ -3873,7 +3926,7 @@ async function init(){
     loadList('ql-vessels', VESSELS_SEED),
     loadList('ql-products', PRODUCTS_SEED),
     loadList('ql-notes', NOTES_SEED),
-    loadList('ql-supply-notes', SUPPLY_NOTES_SEED),
+    loadSupplyNotes(),
     loadList('ql-conditions-of-sale', CONDITIONS_OF_SALE_SEED),
     loadList('ql-registered-owners', REGISTERED_OWNERS_SEED),
     loadList('ql-suppliers', SUPPLIERS_SEED),
@@ -3904,7 +3957,7 @@ async function init(){
   NOTES = await reconcileNotes(NOTES);
 
   document.getElementById('quoteRef').value = await quoteRefP;
-  document.getElementById('quoteDate').value = new Date().toISOString().slice(0,10);
+  document.getElementById('quoteDate').value = londonIsoDate();
 
   buildRadioGroup('openingGroup', 'opening', OPENING_OPTIONS.map((t,i)=>({value:'o'+i, label:t})).concat([{value:'custom', label:'Custom:', custom:true, customId:'openingCustom'}]), 'o0');
   buildRadioGroup('supOpeningGroup', 'supOpening', SUPPLY_OPENING_OPTIONS.map((t,i)=>({value:'so'+i, label:t})).concat([{value:'custom', label:'Custom:', custom:true, customId:'supOpeningCustom'}]), 'so0', 'renderSupply');
@@ -4581,9 +4634,22 @@ function updateSupCustomNoteField(i, value){
 async function saveSupCustomNoteField(i){
   const txt = (supCustomNotes[i]||'').trim();
   if(!txt) return;
-  SUPPLY_NOTES.push({text:txt, def:false});
-  await saveList('ql-supply-notes', SUPPLY_NOTES);
+  const note = {text:txt, def:false};
+  if(!(await saveNewOperationalNote(note, 'supply'))) return;
+  // The three standard notes are only in the code until the first save -
+  // make sure they're in the table too, so the list stays the same for everyone.
+  for(const n of SUPPLY_NOTES){ if(!isRealUuid(n.id) && !(await saveNewOperationalNote(n, 'supply'))) break; }
+  const ticked = new Set(getSupCheckedNotes());
+  SUPPLY_NOTES.push(note);
+  try{ localStorage.setItem('ts-supply-notes-cache', JSON.stringify(SUPPLY_NOTES)); }catch(e){ /* fine */ }
   renderSupNotesGroup();
+  // Keep what was ticked, tick the new note, and take it off the one-off list
+  document.querySelectorAll('#supNotesGroup input[type=checkbox]').forEach(cb => {
+    const n = SUPPLY_NOTES[parseInt(cb.dataset.noteIdx)];
+    const on = !!n && (ticked.has(n.text) || n === note);
+    cb.checked = on; cb.closest('.opt').classList.toggle('checked', on);
+  });
+  removeSupCustomNoteField(i);
   flash('supNoteSaveStatus');
 }
 function getSupCustomNotes(){
@@ -4625,8 +4691,9 @@ function updateCustomNoteField(i, value){
 async function saveCustomNoteField(i){
   const txt = (customNotes[i]||'').trim();
   if(!txt) return;
-  NOTES.push({text:txt, def:false});
-  await saveList('ql-notes', NOTES);
+  const newNote = {text:txt, def:false};
+  if(!(await saveNewOperationalNote(newNote, 'quote'))) return;
+  NOTES.push(newNote);
   renderNotesGroup();
   // tick the newly-added permanent note, then clear it from the one-off custom list
   document.querySelectorAll('#notesGroup .opt').forEach((o, idx)=>{
@@ -9952,7 +10019,7 @@ function buildPdfQuotationHtml(docType, optionResolved){
   // quote reference when no order number has been assigned yet.
   const orderNum = docType === 'supplier' ? getSupplyOrderNumberForView() : (fv('orderNumberSupply') || fv('orderNumberCustomer'));
   const ref = (docType !== 'quotation' && orderNum) ? orderNum : quoteRefVal;
-  const dateIssued = formatDateForQuote(fv('quoteDate')) || formatDateForQuote(new Date().toISOString().slice(0,10));
+  const dateIssued = formatDateForQuote(fv('quoteDate')) || formatDateForQuote(londonIsoDate());
   // Customer's own PO number — optional, shown only on the document the
   // customer themselves receives, right alongside our own reference.
   const customerPoNum = docType === 'customer' ? fv('customerPoNumber') : '';
@@ -10319,6 +10386,16 @@ function computeDueDate(deliveryDateIso, paymentTermsText, invoiceDate){
   }
   return invoiceDate;
 }
+// Today's date in London (John, 19 Dec 2026): dates on correspondence -
+// "Date issued" on quotes and their fallbacks - always follow London time,
+// whichever time zone the person's device is in.
+function londonIsoDate(d){
+  try{
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/London', year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(d || new Date());
+    const get = t => parts.find(x => x.type === t).value;
+    return get('year') + '-' + get('month') + '-' + get('day');
+  }catch(e){ return (d || new Date()).toISOString().slice(0, 10); }
+}
 function isoDate(d){
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
@@ -10396,7 +10473,7 @@ function buildSpreadsheetRow(includeInvoiceFields, orderPart){
   orderPart = orderNumberVal ? (orderPart || '') : '';
   const reference = vesselId ? vesselPaymentReference(vesselId) : '';
   const dueDates = includeInvoiceFields ? orderDueDates() : { customerDueDate:'', supplierDueDate:'' };
-  const todayIso = isoDate(new Date());
+  const todayIso = londonIsoDate();
   const totals = computeOrderSaveTotals();
   return [
     // Order Date = the day the order was confirmed, not the day the enquiry
@@ -10618,7 +10695,7 @@ function originalInvoiceFacts(){
 function computeInterestFigures(){
   const orig = originalInvoiceFacts();
   const rec = currentInterestRecord();
-  const asAtIso = rec && rec.invoice_date ? rec.invoice_date : isoDate(new Date());
+  const asAtIso = rec && rec.invoice_date ? rec.invoice_date : londonIsoDate();
   const overdue = daysBetweenIso(orig.dueIso, asAtIso);
   const defaultDays = overdue !== null && overdue > 0 ? overdue : 0;
   const daysVal = parseNum(fv('interestDays'));
@@ -11659,7 +11736,7 @@ function buildPdfContentModel(docType){
   const quoteRefVal = fv('quoteRef') || `RFQ${String(new Date().getFullYear()).slice(-2)}-DRAFT`;
   const orderNum = docType === 'supplier' ? getSupplyOrderNumberForView() : (fv('orderNumberSupply') || fv('orderNumberCustomer'));
   const ref = (docType !== 'quotation' && orderNum) ? orderNum : quoteRefVal;
-  const dateIssued = formatDateForQuote(fv('quoteDate')) || formatDateForQuote(new Date().toISOString().slice(0,10));
+  const dateIssued = formatDateForQuote(fv('quoteDate')) || formatDateForQuote(londonIsoDate());
   const contactNameFromGreeting = (greeting) => (greeting || '').replace(/^\s*Dear\s+/i, '').replace(/,\s*$/, '').trim();
 
   const recipientLines = [];
@@ -14010,7 +14087,7 @@ async function clearOrder(){
     if(!isCurrentOrderLoad(clearTicket)) return;
     document.getElementById('quoteRef').value = newRef;
   }
-  document.getElementById('quoteDate').value = new Date().toISOString().slice(0,10);
+  document.getElementById('quoteDate').value = londonIsoDate();
   document.getElementById('orderBroker').value = defaultBrokerForCurrentUser();
   document.getElementById('greeting').value = greetingText('Captain,');
   document.getElementById('vessel').value = '';
@@ -14142,7 +14219,7 @@ async function clearOrder(){
 // Confirmation) untouched, since those aren't this page's data.
 async function clearQuoteFields(){
   document.getElementById('quoteRef').value = await generateQuoteReference();
-  document.getElementById('quoteDate').value = new Date().toISOString().slice(0,10);
+  document.getElementById('quoteDate').value = londonIsoDate();
   document.getElementById('greeting').value = greetingText('Captain,');
   document.getElementById('vessel').value = '';
   document.getElementById('vesselOrder').value = '';
@@ -18529,7 +18606,7 @@ async function applyQuoteState(data){
   supplyOptions = [];
   activeOptionIdx = 0;
   document.getElementById('quoteRef').value = data.quoteRef || await generateQuoteReference();
-  document.getElementById('quoteDate').value = data.quoteDate || new Date().toISOString().slice(0,10);
+  document.getElementById('quoteDate').value = data.quoteDate || londonIsoDate();
   document.getElementById('orderBroker').value = data.broker || defaultBrokerForCurrentUser();
   document.getElementById('greeting').value = data.greeting || greetingText('Captain,');
   applyTextToCustomizableGroup('openingGroup', 'opening', data.openingLineText, 'custom', 'openingCustom');
@@ -18626,6 +18703,8 @@ async function applyQuoteState(data){
   });
 
   customNotes = (Array.isArray(data.customNotes) && data.customNotes.length) ? data.customNotes.slice() : [''];
+  customNotes = keepMissingTickedNotes(data.checkedNoteTexts, NOTES, customNotes);
+  if(!customNotes.length) customNotes = [''];
   renderCustomNotesFields();
 
   const checkedConditionsSet = new Set(data.checkedConditionTexts || []);
@@ -18644,6 +18723,8 @@ async function applyQuoteState(data){
     cb.closest('.opt').classList.toggle('checked', isChecked);
   });
   supCustomNotes = (Array.isArray(data.supCustomNotes) && data.supCustomNotes.length) ? data.supCustomNotes.slice() : [''];
+  supCustomNotes = keepMissingTickedNotes(data.supCheckedNoteTexts, SUPPLY_NOTES, supCustomNotes);
+  if(!supCustomNotes.length) supCustomNotes = [''];
   renderSupCustomNotesFields();
 
   // Customer's notes: if the saved state had diverged from Quote, restore
