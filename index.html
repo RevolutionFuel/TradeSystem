@@ -255,6 +255,7 @@
   .sum-tile-note{font-size:12.5px; color:var(--ink-soft); margin-top:4px; line-height:1.4;}
   .sum-tile-note.amber{color:#8a5a00;}
   .sum-table-wrap{overflow-x:auto;}
+  .mgmt-search-with-filter{display:flex; gap:8px; align-items:center;} .mgmt-search-with-filter input{flex:1 1 auto; min-width:0;} .mgmt-search-with-filter select{flex:0 0 auto; width:auto;}
   .sum-table{width:100%; border-collapse:collapse; font-size:14px; font-variant-numeric:tabular-nums;}
   .sum-table th{text-align:right; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--ink-soft); padding:6px 10px; border-bottom:2px solid var(--ink); white-space:nowrap;}
   .sum-table td{text-align:right; padding:8px 10px; border-bottom:1px solid #ECE6DA; white-space:nowrap;}
@@ -2083,7 +2084,11 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
         <div class="mgmt-add-row">
           <button class="btn-primary btn-sm" onclick="addNewItemAndOpen('vessel')">+ Add new vessel</button>
         </div>
-        <div class="mgmt-search"><input type="text" id="vesselSearch" placeholder="Search vessels..." oninput="renderVesselTable()"></div>
+        <div class="mgmt-search mgmt-search-with-filter"><input type="text" id="vesselSearch" placeholder="Search vessels..." oninput="renderVesselTable()">
+          <select id="vesselMissingFilter" onchange="renderVesselTable()" aria-label="Show vessels missing a detail" title="Show only vessels missing a detail">
+            <option value="">All vessels</option><option value="fitting">Missing fuel fitting</option><option value="owner">Missing registered owner</option>
+            <option value="imo">Missing IMO</option><option value="flag">Missing flag</option><option value="any">Missing any of these</option>
+          </select></div>
         <div class="mgmt-count" id="vesselCount"></div>
         <div class="table-wrap">
           <table class="mgmt-table mgmt-mergeable" id="vesselTable">
@@ -16995,9 +17000,16 @@ function renderVesselTable(){
     mgmtSortTh('vessels','imo','IMO','renderVesselTable', 'mgmt-wide-col') + mgmtSortTh('vessels','flag','Flag','renderVesselTable', 'mgmt-wide-col') +
     mgmtSortTh('vessels','owner','Registered owner','renderVesselTable', 'mgmt-wide-col') + mgmtSortTh('vessels','fitting','Fuel fitting','renderVesselTable', 'mgmt-wide-col') +
     '<th class="mgmt-wide-col">Speed</th><th class="mgmt-compact-col">Details</th></tr>';
-  let filtered = VESSELS.map((v,i)=>({v,i})).filter(({v})=> !q || v.name.toLowerCase().includes(q));
+  // "Show only vessels missing a detail" (20 Dec 2026) - to work through the gaps
+  const missing = (document.getElementById('vesselMissingFilter') || {}).value || '';
+  const lacks = {
+    fitting: v => !(v.fitting || '').trim(), owner: v => !v.ownerId && !(v.owner || '').trim(),
+    imo: v => !(v.imo || '').trim(), flag: v => !(v.flag || '').trim()
+  };
+  lacks.any = v => lacks.fitting(v) || lacks.owner(v) || lacks.imo(v) || lacks.flag(v);
+  let filtered = VESSELS.map((v,i)=>({v,i})).filter(({v})=> (!q || v.name.toLowerCase().includes(q)) && (!missing || !lacks[missing] || lacks[missing](v)));
   filtered = mgmtSortPairs(filtered, 'vessels', p=>p.v[mgmtSort.vessels.field]);
-  document.getElementById('vesselCount').textContent = `${filtered.length} of ${VESSELS.length} vessels`;
+  document.getElementById('vesselCount').textContent = `${filtered.length} of ${VESSELS.length} vessels` + (missing ? ' \u00b7 ' + document.getElementById('vesselMissingFilter').selectedOptions[0].textContent.toLowerCase() : '');
   filtered.forEach(({v,i})=>{
     const tr = document.createElement('tr');
     tr.onclick = () => openItemDetail('vessel', v.id);
