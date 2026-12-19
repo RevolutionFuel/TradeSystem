@@ -15,3 +15,5 @@ ais-listener/**
 node_modules
 backup-worker
 backup-worker/**
+db
+db/**
