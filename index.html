@@ -230,6 +230,54 @@
   #dashboardFilterBar select{width:auto; margin:0;}
   #dashboardFilterBar .dash-sort-select{min-width:0;}
   @media (max-width:640px){ #dashboardFilterBar #dashboardFilterSelect{width:100%;} #dashboardFilterBar .dash-sort-select{flex:1 1 auto; width:auto;} }
+  /* Manage > Orders | Summary (19 Dec 2026) */
+  .manage-tabs{display:flex; gap:4px; background:rgba(255,255,255,0.12); padding:3px; border-radius:8px; margin:0 auto 0 18px;}
+  .manage-tabs button{background:transparent; border:none; padding:6px 16px; font-family:var(--disp); font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:0.05em; color:rgba(255,255,255,0.8); border-radius:6px; cursor:pointer;}
+  .manage-tabs button:hover{color:#fff;}
+  .manage-tabs button.active{background:#F7BF4A; color:#0A1A3A;}
+  .sum-controls{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 12px;}
+  .sum-seg{display:inline-flex; background:#fff; border:1px solid var(--line); border-radius:8px; overflow:hidden;}
+  .sum-seg button{border:none; background:transparent; padding:0 14px; height:36px; font-family:var(--body); font-size:13px; font-weight:600; color:var(--ink); cursor:pointer;}
+  .sum-seg button.active{background:var(--teal-dark); color:#fff;}
+  #summaryYearSelect{width:auto; height:38px; margin:0; padding:0 14px; border-radius:8px; background:#fff; font-size:13px;}
+  .sum-tiles{display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; margin:0 0 18px;}
+  .sum-tile{background:#fff; border-radius:10px; box-shadow:0 4px 14px rgba(0,0,0,0.12); padding:14px 16px;}
+  .sum-tile-label{font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink-soft);}
+  .sum-tile-value{font-size:26px; font-weight:800; color:var(--ink); margin-top:4px; font-variant-numeric:tabular-nums; white-space:nowrap;}
+  .sum-tile-note{font-size:12.5px; color:var(--ink-soft); margin-top:4px; line-height:1.4;}
+  .sum-tile-note.amber{color:#8a5a00;}
+  .sum-table-wrap{overflow-x:auto;}
+  .sum-table{width:100%; border-collapse:collapse; font-size:14px; font-variant-numeric:tabular-nums;}
+  .sum-table th{text-align:right; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--ink-soft); padding:6px 10px; border-bottom:2px solid var(--ink); white-space:nowrap;}
+  .sum-table td{text-align:right; padding:8px 10px; border-bottom:1px solid #ECE6DA; white-space:nowrap;}
+  .sum-table th:first-child, .sum-table td:first-child{text-align:left;}
+  .sum-table tr.sum-click{cursor:pointer;}
+  .sum-table tr.sum-click:hover td{background:#FAF6EC;}
+  .sum-table tr.sum-click td:first-child::before{content:'\25B8'; display:inline-block; width:14px; color:var(--ink-soft);}
+  .sum-table tr.sum-click.open td:first-child::before{content:'\25BE';}
+  .sum-table tr.sum-empty td{color:#A0A7AE;}
+  .sum-table tr.sum-empty td:first-child{padding-left:24px;}
+  .sum-table tr.sum-total td{font-weight:800; border-top:2px solid var(--ink); border-bottom:none;}
+  .sum-table td.sum-bar-cell{width:20%; min-width:90px;}
+  .sum-bar{height:10px; border-radius:5px; background:#2E7D32;}
+  .sum-bar.neg{background:#C0392B;}
+  .sum-neg{color:#C0392B;}
+  .sum-pill{display:inline-block; font-size:11.5px; font-weight:700; color:#8a5a00; background:#FDF0D9; border-radius:999px; padding:1px 8px; margin-left:6px; white-space:nowrap;}
+  .sum-deals > td{padding:0 0 10px 0; background:#FAF8F3; text-align:left; white-space:normal;}
+  .sum-deals .dash-row{background:#fff;}
+  .sum-note{font-size:12.5px; color:var(--ink-soft); margin:8px 2px 0; line-height:1.5;}
+  .sum-warn{font-size:13px; color:#8a5a00; background:#FDF0D9; border-radius:8px; padding:8px 12px; margin:0 0 12px; line-height:1.45;}
+  @media (max-width:640px){
+    .manage-tabs{margin-left:10px;}
+    .manage-tabs button{padding:6px 10px;}
+    .sum-tiles{grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px;}
+    .sum-tile{padding:10px 12px;}
+    .sum-tile-value{font-size:20px;}
+    .sum-table{font-size:13px;}
+    .sum-table td.sum-bar-cell, .sum-table th.sum-bar-cell{display:none;}
+    .sum-table th, .sum-table td{padding-left:6px; padding-right:6px;}
+    .sum-table .sum-pill{display:block; width:fit-content; margin:3px 0 0 14px;}
+  }
   /* Dashboard search (19 Dec 2026) */
   #dashboardFilterBar .dash-search{flex:1 1 300px; max-width:420px; margin:0; min-width:0; box-sizing:border-box; height:38px; padding:9px 14px; border-radius:8px; background:#fff; font-size:13px;}
   .dash-section-head .dash-clear-search{margin-left:auto; font-size:12.5px; font-weight:600; text-transform:none; letter-spacing:0; cursor:pointer; text-decoration:underline;}
@@ -840,10 +888,15 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
   <div class="view active" id="viewDashboard">
     <div class="panel-head">
       <h2>Manage</h2>
+      <div class="manage-tabs" role="tablist" aria-label="Manage">
+        <button type="button" id="manageTabOrders" class="active" role="tab" onclick="switchManageTab('orders')">Orders</button>
+        <button type="button" id="manageTabSummary" role="tab" onclick="switchManageTab('summary')">Summary</button>
+      </div>
       <button class="btn-ghost btn-sm" onclick="loadDashboardData()">Refresh</button>
     </div>
     <div class="dashboard-filter-bar" id="dashboardFilterBar"></div>
     <div id="dashboardListContainer" style="overflow-x:auto;"><div class="hint">Loading...</div></div>
+    <div id="manageSummaryContainer" style="display:none;"></div>
   </div>
 
   <!-- ============ BUILD VIEW ============ -->
@@ -6072,13 +6125,15 @@ async function loadDashboardData(prefetched){
   try{
     dashboardRows = await (prefetched || window.TS.listOrders());
     const extras = await extrasP;
-    dashboardRows.forEach(r => { const x = extras[r.id]; if(x) r.supplyPaymentTerms = x.supplyPaymentTerms; });
+    dashboardRows.forEach(r => { const x = extras[r.id]; if(x){ r.supplyPaymentTerms = x.supplyPaymentTerms; r.invoiceType = x.invoiceType; } });
   }catch(e){
     console.error('TS: listOrders failed', e);
     container.innerHTML = '<div class="hint">Could not load right now \u2014 check your connection and press Refresh.</div>';
     return;
   }
   renderDashboardList();
+  if(fxStatus.done && fxStatus.failed.length){ fxStatus.loading = null; fxStatus.done = false; }
+  if(manageTab === 'summary') renderManageSummary();
 }
 // The supplier's payment terms aren't part of the shared order list, so
 // they're fetched alongside it for the unbilled due-date colours. If this
@@ -6087,14 +6142,15 @@ async function fetchDashboardExtras(){
   try{
     const client = window.TS && window.TS.getClient && window.TS.getClient();
     if(!client) return {};
-    const { data, error } = await client.from('orders').select('id, supply_payment_terms').is('deleted_at', null).limit(1000);
+    const { data, error } = await client.from('orders').select('id, supply_payment_terms, invoice_type').is('deleted_at', null).limit(1000);
     if(error) throw error;
     const out = {};
-    (data || []).forEach(o => { out[o.id] = { supplyPaymentTerms: o.supply_payment_terms || '' }; });
+    (data || []).forEach(o => { out[o.id] = { supplyPaymentTerms: o.supply_payment_terms || '', invoiceType: o.invoice_type || '' }; });
     return out;
   }catch(e){ console.warn('TS: dashboard payment terms fetch failed', e); return {}; }
 }
 function renderDashboardFilterBar(){
+  applyManageTab();
   const bar = document.getElementById('dashboardFilterBar');
   // The dashboard's sections have no column headings to click, so sorting
   // there is a "Sort by" menu with the same choices as the table columns.
@@ -6253,6 +6309,307 @@ function dashboardHomeHtml(){
     section('Upcoming Deliveries', 'orange', isUpcomingDeliveryRow, 'Nothing booked for delivery right now.', 'upcoming_deliveries') +
     section('Unbilled Orders', 'green', isDeliveredUnbilledRow, 'No unbilled orders right now.', 'unbilled_orders') +
     section('Past Orders (30 days)', 'black', isPastOrderRow, 'No orders delivered in the last 30 days.', 'all_orders');
+}
+/* ============ MANAGE > SUMMARY (19 Dec 2026) ============
+   Number of deals, turnover and gross profit by month and year, in pounds.
+   John's rules (19 Dec 2026):
+   - Counted: every confirmed order that isn't cancelled (supplier and/or
+     customer confirmed, invoiced, paid), past and future, in the month of
+     its delivery date (final delivery date once set, otherwise the ETA).
+     Orders not yet invoiced are counted but marked provisional, since their
+     figures can still change. Enquiries and orders with no confirmation
+     yet are not counted.
+   - Turnover = the sale total, except a deal billed by Commission Invoice,
+     whose turnover is the commission only (= its gross profit).
+   - Gross profit = sale total - purchase total (the purchase total already
+     includes any cost adjustment).
+   - Pounds: each amount is converted at the European Central Bank reference
+     rate for its delivery date (the last working day's rate for a weekend or
+     holiday), from api.frankfurter.dev. A rate is saved in the fx_rates table
+     once the ECB has published it and is never changed after that, so a
+     month's figures don't move later. Deliveries still in the future use the
+     latest published rate, and are marked provisional, until their date.
+     Each currency's own totals are shown as well, unconverted.
+   - Years: calendar (Jan-Dec) or the company's financial year, which ends
+     on 30 April (FY 2026/27 = May 2026 - April 2027). */
+const SUMMARY_COUNTED_STATUSES = ['supplier_confirmed', 'customer_confirmed', 'fully_confirmed', 'delivered', 'invoiced', 'customer_paid', 'supplier_paid', 'fully_settled'];
+const SUMMARY_FY_LAST_MONTH = 4; // April: the financial year ends on 30 April
+const FX_API = 'https://api.frankfurter.dev/v1/';
+let manageTab = 'orders';
+try{ if(localStorage.getItem('ts-manage-tab') === 'summary') manageTab = 'summary'; }catch(e){ /* fine */ }
+let summaryYearMode = 'calendar';
+try{ if(localStorage.getItem('ts-summary-year-mode') === 'financial') summaryYearMode = 'financial'; }catch(e){ /* fine */ }
+let summaryYearKey = null;      // the year being shown; null = the one containing today
+let summaryOpenMonth = null;    // 'YYYY-MM' of the month whose deals are listed
+const fxSaved = {};             // 'USD|2026-09-28' -> {rate, ecbDate}: final, from fx_rates
+const fxProvisional = {};       // same, for a date the ECB hasn't moved past yet
+const fxLatest = {};            // 'USD' -> {rate, ecbDate}: for deliveries still to come
+let fxStatus = { loaded:false, loading:null, failed:[] };
+
+function switchManageTab(tab){
+  manageTab = tab === 'summary' ? 'summary' : 'orders';
+  try{ localStorage.setItem('ts-manage-tab', manageTab); }catch(e){ /* fine */ }
+  applyManageTab();
+  if(manageTab === 'summary') renderManageSummary();
+}
+function applyManageTab(){
+  const isSum = manageTab === 'summary';
+  const t1 = document.getElementById('manageTabOrders'), t2 = document.getElementById('manageTabSummary');
+  if(t1){ t1.classList.toggle('active', !isSum); t1.setAttribute('aria-selected', String(!isSum)); }
+  if(t2){ t2.classList.toggle('active', isSum); t2.setAttribute('aria-selected', String(isSum)); }
+  const bar = document.getElementById('dashboardFilterBar'), list = document.getElementById('dashboardListContainer'), sum = document.getElementById('manageSummaryContainer');
+  if(bar) bar.style.display = isSum ? 'none' : '';
+  if(list) list.style.display = isSum ? 'none' : '';
+  if(sum) sum.style.display = isSum ? '' : 'none';
+}
+function summaryAddDays(iso, n){
+  const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+function summaryIsCounted(r){ return SUMMARY_COUNTED_STATUSES.includes(r.status) && !!dashboardRowDate(r); }
+
+// Loads saved rates, then fetches any missing ones for past and present
+// delivery dates (one request per currency covering the whole range), and
+// the latest rate for each currency with deliveries still to come.
+async function ensureSummaryFxRates(rows){
+  const today = dashboardTodayIso();
+  const needPast = {}, needFuture = new Set();
+  rows.forEach(r => {
+    const d = dashboardRowDate(r);
+    [r.salesCurrency, r.purchaseCurrency].forEach(c => {
+      if(!c || c === 'GBP') return;
+      if(d > today) needFuture.add(c);
+      else (needPast[c] = needPast[c] || new Set()).add(d);
+    });
+  });
+  const client = window.TS && window.TS.getClient && window.TS.getClient();
+  const failed = [];
+  if(client && !fxStatus.loaded){
+    try{
+      const { data, error } = await client.from('fx_rates').select('rate_date, currency, gbp_per_unit, ecb_date').limit(10000);
+      if(error) throw error;
+      (data || []).forEach(x => { fxSaved[x.currency + '|' + String(x.rate_date).slice(0, 10)] = { rate:Number(x.gbp_per_unit), ecbDate:String(x.ecb_date).slice(0, 10) }; });
+      fxStatus.loaded = true;
+    }catch(e){ console.warn('TS: fx_rates read failed', e); }
+  }
+  for(const cur of Object.keys(needPast)){
+    const missing = [...needPast[cur]].filter(d => !fxSaved[cur + '|' + d]).sort();
+    if(!missing.length) continue;
+    try{
+      const res = await fetch(FX_API + summaryAddDays(missing[0], -10) + '..' + today + '?base=' + encodeURIComponent(cur) + '&symbols=GBP');
+      if(!res.ok) throw new Error('HTTP ' + res.status);
+      const json = await res.json();
+      const series = Object.keys(json.rates || {}).sort().map(d => [d, Number(json.rates[d].GBP)]).filter(x => x[1] > 0);
+      const lastEcb = series.length ? series[series.length - 1][0] : '';
+      const toSave = [];
+      missing.forEach(d => {
+        let pick = null;
+        for(const x of series){ if(x[0] <= d) pick = x; else break; }
+        if(!pick) return;
+        const entry = { rate:pick[1], ecbDate:pick[0] };
+        // Final once the ECB has published a rate on or after that date;
+        // until then (a delivery today, before about 4pm CET) it's provisional.
+        if(lastEcb >= d){ fxSaved[cur + '|' + d] = entry; toSave.push({ rate_date:d, currency:cur, gbp_per_unit:pick[1], ecb_date:pick[0] }); }
+        else fxProvisional[cur + '|' + d] = entry;
+      });
+      if(toSave.length && client){
+        const { error } = await client.from('fx_rates').upsert(toSave, { onConflict:'rate_date,currency', ignoreDuplicates:true });
+        if(error) console.warn('TS: saving exchange rates failed - they will be fetched again next time', error);
+      }
+      if(series.length) fxLatest[cur] = { rate:series[series.length - 1][1], ecbDate:lastEcb };
+    }catch(e){ console.warn('TS: exchange rates for ' + cur + ' could not be fetched', e); failed.push(cur); }
+  }
+  for(const cur of needFuture){
+    if(fxLatest[cur]) continue;
+    try{
+      const res = await fetch(FX_API + 'latest?base=' + encodeURIComponent(cur) + '&symbols=GBP');
+      if(!res.ok) throw new Error('HTTP ' + res.status);
+      const json = await res.json();
+      if(json.rates && Number(json.rates.GBP) > 0) fxLatest[cur] = { rate:Number(json.rates.GBP), ecbDate:json.date };
+      else throw new Error('no GBP rate');
+    }catch(e){ console.warn('TS: latest exchange rate for ' + cur + ' could not be fetched', e); if(!failed.includes(cur)) failed.push(cur); }
+  }
+  fxStatus.failed = failed;
+}
+// Pounds per unit of a currency for a delivery date: {rate, final} or null.
+function summaryRate(cur, date){
+  if(!cur) return null;
+  if(cur === 'GBP') return { rate:1, final:true };
+  const key = cur + '|' + date;
+  if(fxSaved[key]) return { rate:fxSaved[key].rate, final:true };
+  if(fxProvisional[key]) return { rate:fxProvisional[key].rate, final:false };
+  if(date > dashboardTodayIso() && fxLatest[cur]) return { rate:fxLatest[cur].rate, final:false };
+  return null;
+}
+// One deal's figures for the summary, in pounds and in its own currency.
+function summaryDeal(r){
+  const date = dashboardRowDate(r);
+  const num = v => (v === null || v === undefined || v === '') ? null : Number(v);
+  const sale = num(r.salesTotal), cost = num(r.purchaseTotal);
+  const rs = sale === null ? { rate:0, final:true } : summaryRate(r.salesCurrency, date);
+  const rc = cost === null ? { rate:0, final:true } : summaryRate(r.purchaseCurrency, date);
+  const converted = !!(rs && rc);
+  const saleGbp = converted ? (sale || 0) * rs.rate : null;
+  const costGbp = converted ? (cost || 0) * rc.rate : null;
+  const profitGbp = converted ? saleGbp - costGbp : null;
+  const commission = /^commission/i.test(r.invoiceType || '');
+  const sameCur = !r.purchaseCurrency || !r.salesCurrency || r.purchaseCurrency === r.salesCurrency;
+  const profitNative = sameCur ? (sale || 0) - (cost || 0) : null;
+  return {
+    row:r, date, month:date.slice(0, 7), commission,
+    invoiced:isOrderBilled(r.status),
+    converted, rateFinal: converted && rs.final && rc.final,
+    turnoverGbp: converted ? (commission ? profitGbp : saleGbp) : null,
+    profitGbp,
+    currency:r.salesCurrency || r.purchaseCurrency || '',
+    turnoverNative: commission ? profitNative : (sale || 0),
+    profitNative, mixed:!sameCur
+  };
+}
+function summaryYearOf(month){
+  const y = Number(month.slice(0, 4)), m = Number(month.slice(5, 7));
+  if(summaryYearMode === 'calendar') return y;
+  return m > SUMMARY_FY_LAST_MONTH ? y : y - 1; // the calendar year the financial year starts in
+}
+function summaryYearLabel(start){
+  return summaryYearMode === 'calendar' ? String(start) : 'FY ' + start + '/' + String(start + 1).slice(2);
+}
+function summaryMonthsOf(start){
+  const out = [];
+  for(let i = 0; i < 12; i++){
+    const m0 = summaryYearMode === 'calendar' ? i : (SUMMARY_FY_LAST_MONTH + i) % 12; // 0-based month
+    const y = summaryYearMode === 'calendar' ? start : (m0 >= SUMMARY_FY_LAST_MONTH ? start : start + 1);
+    out.push(y + '-' + String(m0 + 1).padStart(2, '0'));
+  }
+  return out;
+}
+function fmtGbp(v){
+  if(v === null || v === undefined || isNaN(v)) return '\u2014';
+  const neg = v < 0;
+  return (neg ? '\u2212' : '') + '\u00a3' + Math.round(Math.abs(v)).toLocaleString('en-GB');
+}
+function fmtNative(v, cur){
+  if(v === null || v === undefined || isNaN(v)) return '\u2014';
+  return (v < 0 ? '\u2212' : '') + (cur ? cur + ' ' : '') + Math.round(Math.abs(v)).toLocaleString('en-GB');
+}
+function fmtMargin(profit, turnover){
+  if(profit === null || turnover === null || !turnover) return '\u2014';
+  return (Math.round(profit / turnover * 1000) / 10).toFixed(1) + '%';
+}
+function summaryTotals(deals){
+  const t = { n:deals.length, turnover:0, profit:0, unconverted:0, notInvoiced:0, notInvoicedProfit:0, provisionalRate:0 };
+  deals.forEach(d => {
+    if(!d.invoiced){ t.notInvoiced++; if(d.profitGbp !== null) t.notInvoicedProfit += d.profitGbp; }
+    if(!d.converted){ t.unconverted++; return; }
+    if(!d.rateFinal) t.provisionalRate++;
+    t.turnover += d.turnoverGbp; t.profit += d.profitGbp;
+  });
+  return t;
+}
+function summarySectionHtml(title, tone, inner){
+  return `<div class="dash-section"><div class="dash-section-head ${tone}"><span class="dash-head-title">${escHtml(title)}</span></div>${inner.join('')}</div>`;
+}
+function setSummaryYearMode(mode){
+  summaryYearMode = mode === 'financial' ? 'financial' : 'calendar';
+  try{ localStorage.setItem('ts-summary-year-mode', summaryYearMode); }catch(e){ /* fine */ }
+  summaryYearKey = null; summaryOpenMonth = null;
+  renderManageSummary();
+}
+function setSummaryYear(v){ summaryYearKey = Number(v); summaryOpenMonth = null; renderManageSummary(); }
+function toggleSummaryMonth(month){ summaryOpenMonth = summaryOpenMonth === month ? null : month; renderManageSummary(); }
+
+async function renderManageSummary(){
+  const box = document.getElementById('manageSummaryContainer');
+  if(!box) return;
+  const rows = dashboardRows.filter(summaryIsCounted);
+  if(!dashboardRows.length){ box.innerHTML = '<div class="hint">Loading...</div>'; return; }
+  if(!fxStatus.loading){
+    box.innerHTML = box.innerHTML || '<div class="hint">Loading exchange rates...</div>';
+    fxStatus.loading = ensureSummaryFxRates(rows).finally(()=>{ fxStatus.done = true; });
+    await fxStatus.loading;
+  } else if(!fxStatus.done){ await fxStatus.loading; }
+  const deals = rows.map(summaryDeal);
+  const todayMonth = dashboardTodayIso().slice(0, 7);
+  const years = [...new Set(deals.map(d => summaryYearOf(d.month)).concat(summaryYearOf(todayMonth)))].sort((a,b)=>a-b);
+  if(summaryYearKey === null || !years.includes(summaryYearKey)) summaryYearKey = summaryYearOf(todayMonth);
+  const yearDeals = deals.filter(d => summaryYearOf(d.month) === summaryYearKey);
+  const yt = summaryTotals(yearDeals);
+  const months = summaryMonthsOf(summaryYearKey);
+  const byMonth = {}; months.forEach(m => byMonth[m] = []);
+  yearDeals.forEach(d => { (byMonth[d.month] = byMonth[d.month] || []).push(d); });
+  const maxAbs = Math.max(1, ...months.map(m => Math.abs(summaryTotals(byMonth[m]).profit)));
+
+  const parts = [];
+  // Controls
+  parts.push(`<div class="sum-controls"><div class="sum-seg" role="group" aria-label="Year type">` +
+    `<button type="button" class="${summaryYearMode === 'calendar' ? 'active' : ''}" onclick="setSummaryYearMode('calendar')">Calendar year</button>` +
+    `<button type="button" class="${summaryYearMode === 'financial' ? 'active' : ''}" onclick="setSummaryYearMode('financial')">Financial year (May\u2013Apr)</button></div>` +
+    `<select id="summaryYearSelect" onchange="setSummaryYear(this.value)" aria-label="Year">` +
+    years.slice().reverse().map(y => `<option value="${y}" ${y === summaryYearKey ? 'selected' : ''}>${escHtml(summaryYearLabel(y))}</option>`).join('') +
+    `</select></div>`);
+  // Warnings
+  if(fxStatus.failed.length) parts.push(`<div class="sum-warn">Exchange rates for ${escHtml(fxStatus.failed.join(' and '))} couldn\u2019t be loaded just now, so the \u00a3 totals leave out deals that need them. Press Refresh to try again.</div>`);
+  const odd = yearDeals.filter(d => (Number(d.row.salesTotal) || 0) === 0 || (!d.commission && (Number(d.row.purchaseTotal) || 0) === 0));
+  if(odd.length) parts.push(`<div class="sum-warn">${odd.length === 1 ? 'One deal has' : odd.length + ' deals have'} a sale or purchase total of zero, which counts its whole value as profit or loss: ${odd.map(d => escHtml(d.row.orderNumber || d.row.quoteRef || '')).join(', ')}. Worth checking these are right.</div>`);
+  // Tiles
+  const tile = (label, value, note, amber) => `<div class="sum-tile"><div class="sum-tile-label">${label}</div><div class="sum-tile-value">${value}</div>${note ? `<div class="sum-tile-note${amber ? ' amber' : ''}">${note}</div>` : ''}</div>`;
+  parts.push(`<div class="sum-tiles">` +
+    tile('Deals', String(yt.n), yt.notInvoiced ? `${yt.notInvoiced} not yet invoiced` : 'All invoiced', yt.notInvoiced > 0) +
+    tile('Turnover', fmtGbp(yt.turnover), escHtml(summaryYearLabel(summaryYearKey)), false) +
+    tile('Gross profit', `<span class="${yt.profit < 0 ? 'sum-neg' : ''}">${fmtGbp(yt.profit)}</span>`, yt.notInvoiced ? `${fmtGbp(yt.notInvoicedProfit)} not yet invoiced` : '', yt.notInvoiced > 0) +
+    tile('Margin', fmtMargin(yt.profit, yt.turnover), 'Gross profit \u00f7 turnover', false) +
+    `</div>`);
+  // Months
+  const narrow = window.matchMedia && window.matchMedia('(max-width:640px)').matches;
+  const monthName = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month:narrow ? 'short' : 'long', year:'numeric' });
+  const rowsHtml = months.map(m => {
+    const list = byMonth[m] || [];
+    if(!list.length) return `<tr class="sum-empty"><td>${escHtml(monthName(m))}</td><td>\u2014</td><td>\u2014</td><td>\u2014</td><td>\u2014</td><td class="sum-bar-cell"></td></tr>`;
+    const t = summaryTotals(list);
+    const pct = Math.round(Math.abs(t.profit) / maxAbs * 100);
+    const pills = (t.notInvoiced ? `<span class="sum-pill" title="Counted, but not invoiced yet - the figures may still change">${t.notInvoiced} not invoiced</span>` : '') +
+      (t.provisionalRate ? `<span class="sum-pill" title="Converted at the latest rate until the delivery date">rate provisional</span>` : '') +
+      (t.unconverted ? `<span class="sum-pill" title="No exchange rate yet - left out of the \u00a3 totals">${t.unconverted} not converted</span>` : '');
+    const open = summaryOpenMonth === m;
+    let html = `<tr class="sum-click${open ? ' open' : ''}" onclick="toggleSummaryMonth('${m}')" title="${open ? 'Hide' : 'Show'} this month\u2019s deals"><td>${escHtml(monthName(m))}${pills}</td><td>${t.n}</td><td>${fmtGbp(t.turnover)}</td>` +
+      `<td class="${t.profit < 0 ? 'sum-neg' : ''}">${fmtGbp(t.profit)}</td><td>${fmtMargin(t.profit, t.turnover)}</td>` +
+      `<td class="sum-bar-cell"><div class="sum-bar${t.profit < 0 ? ' neg' : ''}" style="width:${pct}%;"></div></td></tr>`;
+    if(open){
+      const dealRows = sortDashboardRows(list.map(d => d.row)).map(dashboardRowHtml).join('');
+      html += `<tr class="sum-deals"><td colspan="6">${dealRows}</td></tr>`;
+    }
+    return html;
+  }).join('');
+  parts.push(summarySectionHtml('By month \u00b7 ' + summaryYearLabel(summaryYearKey), 'navy', [
+    `<div class="sum-table-wrap"><table class="sum-table"><thead><tr><th>Month</th><th>Deals</th><th>Turnover</th><th>Gross profit</th><th>Margin</th><th class="sum-bar-cell"></th></tr></thead><tbody>` +
+    rowsHtml +
+    `<tr class="sum-total"><td>Total</td><td>${yt.n}</td><td>${fmtGbp(yt.turnover)}</td><td class="${yt.profit < 0 ? 'sum-neg' : ''}">${fmtGbp(yt.profit)}</td><td>${fmtMargin(yt.profit, yt.turnover)}</td><td class="sum-bar-cell"></td></tr>` +
+    `</tbody></table></div>`]));
+  // By currency, unconverted
+  const curs = {};
+  yearDeals.forEach(d => {
+    const c = curs[d.currency] = curs[d.currency] || { n:0, turnover:0, profit:0, mixed:0 };
+    c.n++; if(d.turnoverNative !== null) c.turnover += d.turnoverNative;
+    if(d.profitNative === null) c.mixed++; else c.profit += d.profitNative;
+  });
+  const curNames = Object.keys(curs).sort();
+  if(curNames.length){
+    parts.push(summarySectionHtml('By currency \u00b7 ' + summaryYearLabel(summaryYearKey), 'navy', [
+      `<div class="sum-table-wrap"><table class="sum-table"><thead><tr><th>Currency</th><th>Deals</th><th>Turnover</th><th>Gross profit</th></tr></thead><tbody>` +
+      curNames.map(c => { const x = curs[c]; return `<tr><td>${escHtml(c || 'None')}${x.mixed ? `<span class="sum-pill" title="Sold in ${escHtml(c)} but bought in another currency, so their profit only exists in pounds">${x.mixed} bought in another currency</span>` : ''}</td><td>${x.n}</td><td>${fmtNative(x.turnover, c)}</td><td class="${x.profit < 0 ? 'sum-neg' : ''}">${fmtNative(x.profit, c)}</td></tr>`; }).join('') +
+      `</tbody></table></div>`]));
+  }
+  // Every year
+  const allYears = [...new Set(deals.map(d => summaryYearOf(d.month)))].sort((a,b)=>b-a);
+  parts.push(summarySectionHtml(summaryYearMode === 'calendar' ? 'By year' : 'By financial year', 'navy', [
+    `<div class="sum-table-wrap"><table class="sum-table"><thead><tr><th>Year</th><th>Deals</th><th>Turnover</th><th>Gross profit</th><th>Margin</th></tr></thead><tbody>` +
+    allYears.map(y => { const t = summaryTotals(deals.filter(d => summaryYearOf(d.month) === y));
+      return `<tr><td>${escHtml(summaryYearLabel(y))}${t.notInvoiced ? `<span class="sum-pill">${t.notInvoiced} not invoiced</span>` : ''}</td><td>${t.n}</td><td>${fmtGbp(t.turnover)}</td><td class="${t.profit < 0 ? 'sum-neg' : ''}">${fmtGbp(t.profit)}</td><td>${fmtMargin(t.profit, t.turnover)}</td></tr>`; }).join('') +
+    `</tbody></table></div>`]));
+  parts.push(`<div class="sum-note">Counts every confirmed order that isn\u2019t cancelled, in the month of its delivery date. Orders not yet invoiced are included, marked \u201cnot invoiced\u201d, because their figures may still change. ` +
+    `Turnover is the sale value, or the commission for deals billed by Commission Invoice. Gross profit is sale minus purchase, including any cost adjustment. ` +
+    `Amounts in dollars and euros are converted to pounds at the European Central Bank rate for each delivery date, which is saved and doesn\u2019t change afterwards; deliveries still to come use the latest rate until their date.</div>`);
+  box.innerHTML = parts.join('');
 }
 let dashboardResizeScheduled = false;
 function scheduleDashboardRerender(){
