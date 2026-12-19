@@ -1227,7 +1227,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
             <fieldset>
               <legend>Quotation reference</legend>
               <div class="row">
-                <div class="field"><label for="quoteRef">Reference</label><input type="text" id="quoteRef" oninput="render()"></div>
+                <div class="field"><label for="quoteRef">Reference</label><input type="text" id="quoteRef" oninput="render()" placeholder="Given when you add a vessel, port or product"></div>
                 <div class="field"><label for="quoteDate">Date issued</label><input type="date" id="quoteDate" oninput="render()"></div>
               </div>
               <div class="hint">Used on the formal PDF quotation (and shown there only, not in the email version).</div>
@@ -3924,7 +3924,6 @@ async function init(){
       currentUserEmail = (data && data.user && data.user.email) || '';
     }catch(e){ console.warn('TS: could not fetch current user email for signature defaults', e); }
   })();
-  const quoteRefP = generateQuoteReference();
   const placesP = startPlaceFetches();
   [VESSELS, PRODUCTS, NOTES, SUPPLY_NOTES, CONDITIONS_OF_SALE, REGISTERED_OWNERS, SUPPLIERS, AGENTS] = await Promise.all([
     loadList('ql-vessels', VESSELS_SEED),
@@ -3960,7 +3959,7 @@ async function init(){
   refreshOwnerDropdown();
   NOTES = await reconcileNotes(NOTES);
 
-  document.getElementById('quoteRef').value = await quoteRefP;
+  document.getElementById('quoteRef').value = ''; // taken when the deal gets content - see ensureQuoteRef()
   document.getElementById('quoteDate').value = londonIsoDate();
 
   buildRadioGroup('openingGroup', 'opening', OPENING_OPTIONS.map((t,i)=>({value:'o'+i, label:t})).concat([{value:'custom', label:'Custom:', custom:true, customId:'openingCustom'}]), 'o0');
@@ -4025,6 +4024,28 @@ function formatQuoteRefSequence(n){
   const inBlock = n - blockIdx * 999; // 1..999 within this block
   const letter = blockIdx > 0 ? String.fromCharCode(64 + blockIdx) : '';
   return letter + String(inBlock).padStart(3, '0');
+}
+// A new deal's quote reference is taken from the shared counter once the
+// deal has something in it - a vessel, port or product (20 Dec 2026). It used
+// to be taken every time the app opened and every time New order was
+// pressed, even if the next thing was opening an existing deal: by 19 Dec
+// the counter stood at RFQ26-736 for about 110 deals. Checked every 1.5s
+// with the unsaved-changes poll, and made sure of before every save.
+let quoteRefRequest = null;
+function dealHasContentForRef(){ return hasAnyOrderContent() || !!fv('vesselOrder') || !!fv('supplierName'); }
+function ensureQuoteRef(force){
+  if(fv('quoteRef') || (!force && !dealHasContentForRef())) return Promise.resolve(fv('quoteRef'));
+  if(quoteRefRequest) return quoteRefRequest;
+  const ticket = orderLoadSeq;
+  quoteRefRequest = generateQuoteReference().then(ref => {
+    quoteRefRequest = null;
+    // Another deal opened meanwhile, or a reference typed by hand: leave it.
+    if(ticket !== orderLoadSeq || fv('quoteRef')) return fv('quoteRef');
+    document.getElementById('quoteRef').value = ref;
+    try{ render(); }catch(e){ console.warn('TS: render after quote reference', e); }
+    return ref;
+  }, e => { quoteRefRequest = null; throw e; });
+  return quoteRefRequest;
 }
 async function generateQuoteReference(){
   if(window.TS && window.TS.nextQuoteRef){
@@ -5600,6 +5621,7 @@ function hasAnyOrderContent(){
 let appStartupComplete = false;
 let startupRestoring = false; // true while start() itself restores the last view
 function checkDirtyState(){
+  if(appStartupComplete && !fv('quoteRef') && dealHasContentForRef()) ensureQuoteRef().catch(e => console.warn('TS: could not take a quote reference yet', e));
   if(lastSavedStateJson === null){
     orderIsDirty = hasAnyOrderContent();
   } else {
@@ -6029,6 +6051,9 @@ async function saveOrderToDatabase(){
     // the vessel's owner was linked after this order was started and the
     // order was never reopened in between.
     syncOwnerFromVesselIfBlank();
+    // Every saved deal needs a reference: take one now if it hasn't got one
+    // yet (sharing a request the 1.5s poll may already have started).
+    if(!fv('quoteRef')) await ensureQuoteRef(true);
     // At most 2 attempts: the first as normal, and a second only if the
     // first hit a quote reference collision and the person chose to use
     // the suggested replacement - a real, informed choice rather than a
@@ -14330,11 +14355,8 @@ async function clearOrder(){
   currentBdnFilePath = null;
   renderMultiPortUi();
   resetAttachSpecsBoxes();
-  {
-    const newRef = await generateQuoteReference();
-    if(!isCurrentOrderLoad(clearTicket)) return;
-    document.getElementById('quoteRef').value = newRef;
-  }
+  if(!isCurrentOrderLoad(clearTicket)) return;
+  document.getElementById('quoteRef').value = ''; // taken when the deal gets content - see ensureQuoteRef()
   document.getElementById('quoteDate').value = londonIsoDate();
   document.getElementById('orderBroker').value = defaultBrokerForCurrentUser();
   document.getElementById('greeting').value = greetingText('Captain,');
@@ -14466,7 +14488,8 @@ async function clearOrder(){
 // only. Leaves products/specs (Order page) and purchase prices (Supply
 // Confirmation) untouched, since those aren't this page's data.
 async function clearQuoteFields(){
-  document.getElementById('quoteRef').value = await generateQuoteReference();
+  // A saved deal keeps its reference; an unsaved one gets a new one when it has content again.
+  if(!isRealUuid(currentOrderDbId)) document.getElementById('quoteRef').value = '';
   document.getElementById('quoteDate').value = londonIsoDate();
   document.getElementById('greeting').value = greetingText('Captain,');
   document.getElementById('vessel').value = '';
@@ -18923,7 +18946,7 @@ async function applyQuoteState(data){
   multiPortMode = false;
   supplyOptions = [];
   activeOptionIdx = 0;
-  document.getElementById('quoteRef').value = data.quoteRef || await generateQuoteReference();
+  document.getElementById('quoteRef').value = data.quoteRef || '';
   document.getElementById('quoteDate').value = data.quoteDate || londonIsoDate();
   document.getElementById('orderBroker').value = data.broker || defaultBrokerForCurrentUser();
   document.getElementById('greeting').value = data.greeting || greetingText('Captain,');
