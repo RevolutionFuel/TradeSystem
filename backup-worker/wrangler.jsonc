@@ -1,0 +1,17 @@
+// Nightly database backup to R2 - a separate Worker from the app (trade-system).
+// Deploy from this folder (Workers Builds: root directory "backup-worker").
+{
+  "name": "trade-backup",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-19",
+  "workers_dev": false,
+  "preview_urls": false,
+  // 02:23 UTC every night (quiet time in the UK, early afternoon in Sydney is fine too - it takes under a second)
+  "triggers": { "crons": ["23 2 * * *"] },
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "trade-system-backups" }],
+  "vars": {
+    "SUPABASE_URL": "https://dxaajzdolalessivlseg.supabase.co"
+    // SUPABASE_ANON_KEY and BACKUP_TOKEN: set in the dashboard (Settings > Variables and Secrets)
+  },
+  "observability": { "enabled": true }
+}

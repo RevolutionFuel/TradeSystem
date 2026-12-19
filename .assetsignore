@@ -13,3 +13,5 @@ ais-listener/**
 *.pyc
 *.py
 node_modules
+backup-worker
+backup-worker/**
