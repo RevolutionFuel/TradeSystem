@@ -230,6 +230,10 @@
   #dashboardFilterBar select{width:auto; margin:0;}
   #dashboardFilterBar .dash-sort-select{min-width:0;}
   @media (max-width:640px){ #dashboardFilterBar #dashboardFilterSelect{width:100%;} #dashboardFilterBar .dash-sort-select{flex:1 1 auto; width:auto;} }
+  /* Dashboard search (19 Dec 2026) */
+  #dashboardFilterBar .dash-search{flex:1 1 300px; max-width:420px; margin:0; min-width:0; box-sizing:border-box; height:38px; padding:9px 14px; border-radius:8px; background:#fff; font-size:13px;}
+  .dash-section-head .dash-clear-search{margin-left:auto; font-size:12.5px; font-weight:600; text-transform:none; letter-spacing:0; cursor:pointer; text-decoration:underline;}
+  @media (max-width:640px){ #dashboardFilterBar .dash-search{flex:1 1 100%; max-width:none;} }
   .dash-sort-dir{ background:#fff; border:1px solid var(--line); color:var(--teal-dark); font-size:13px; font-weight:700; padding:8px 11px; border-radius:8px; cursor:pointer; font-family:inherit;}
   .dash-section{background:#fff; border-radius:10px; box-shadow:0 4px 14px rgba(0,0,0,0.12); padding:12px 14px 6px; margin:0 0 18px;}
   .dash-section-head{display:flex; align-items:center; gap:8px; font-size:15px; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; padding:0 0 5px; border-bottom:2px solid currentColor; margin:0 0 6px;}
@@ -460,7 +464,7 @@
   .shaded-box .opt-check input{margin:0;}
   .field{margin-bottom:9px;}
   label{display:block; font-size:10.5px; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; color:var(--ink-soft); margin-bottom:4px;}
-  input[type=text], input[type=number], input[type=date], input[type=datetime-local], select, textarea{
+  input[type=text], input[type=search], input[type=number], input[type=date], input[type=datetime-local], select, textarea{
     width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px;
     font-family:var(--body); font-size:13.5px; color:var(--ink); background:#FEFDFB;
   }
@@ -5831,6 +5835,37 @@ async function saveOrderPaymentInfo(){
 /* ===================== MANAGE DASHBOARD (enquiries/orders list) ===================== */
 let dashboardRows = [];
 let dashboardActiveFilter = 'home';
+/* ---- Dashboard search (19 Dec 2026) ----
+   One box that finds a trade in every list at once, whatever its status:
+   matches vessel, order number, quote reference, customer, supplier,
+   port, broker and status. Each word typed must match somewhere (so
+   "luminance gib" finds Luminance at Gibraltar); capitals and accents
+   are ignored ("sarande" finds Sarandë). Kept while moving into an order
+   and back; cleared by Esc, the box's own clear button, "Clear search",
+   or picking a list from the menu. */
+let dashboardSearchText = '';
+function dashboardSearchNorm(s){
+  return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+function dashboardSearchWords(){
+  return dashboardSearchNorm(dashboardSearchText).split(/\s+/).filter(Boolean);
+}
+function dashboardSearchRows(words){
+  return dashboardRows.filter(r => {
+    const hay = dashboardSearchNorm([r.vesselName, r.orderNumber, r.quoteRef, r.customerName, r.supplierName, r.portName, r.broker, statusEnumToLabel(r.status)].join(' \u00b7 '));
+    return words.every(w => hay.includes(w));
+  });
+}
+function onDashboardSearchInput(value){
+  dashboardSearchText = value || '';
+  renderDashboardList();
+}
+function clearDashboardSearch(){
+  dashboardSearchText = '';
+  const box = document.getElementById('dashboardSearch');
+  if(box){ box.value = ''; box.focus(); }
+  renderDashboardList();
+}
 // Each filter is just a predicate over the same flat row shape listOrders()
 // already returns — "order" here means "has a real order_number assigned",
 // matching how the rest of the app already distinguishes a draft enquiry
@@ -6068,17 +6103,33 @@ function renderDashboardFilterBar(){
       DASHBOARD_SORT_CHOICES.map(([k, label]) => `<option value="${k}" ${k===dashboardSort.field?'selected':''}>Sort by ${escHtml(label)}</option>`).join('') +
       `</select><button type="button" class="dash-sort-dir" title="Reverse the order" onclick="setDashboardSort(dashboardSort.field)">${dashboardSort.dir === 1 ? '\u25b2' : '\u25bc'}</button>`
     : '';
-  bar.innerHTML = `<select id="dashboardFilterSelect" onchange="setDashboardFilter(this.value)">` +
+  // Search box first: typing searches every order and enquiry (see
+  // dashboardSearchRows); only the list below is redrawn while typing, so
+  // the box keeps its focus.
+  const searchHtml = `<input type="search" id="dashboardSearch" class="dash-search" placeholder="Search vessel, reference, customer, supplier or port" ` +
+    `value="${escAttr(dashboardSearchText)}" autocomplete="off" spellcheck="false" aria-label="Search orders and enquiries" ` +
+    `oninput="onDashboardSearchInput(this.value)" onkeydown="if(event.key==='Escape'){ event.preventDefault(); clearDashboardSearch(); }">`;
+  bar.innerHTML = searchHtml + `<select id="dashboardFilterSelect" onchange="setDashboardFilter(this.value)">` +
     DASHBOARD_FILTERS.map(f=>`<option value="${f.key}" ${f.key===dashboardActiveFilter?'selected':''}>${escHtml(f.label)}</option>`).join('') +
     `</select>` + sortHtml;
 }
 function setDashboardFilter(key){
   dashboardActiveFilter = key;
+  dashboardSearchText = ''; // picking a list means "show that list", not search results
   renderDashboardFilterBar();
   renderDashboardList();
 }
 function renderDashboardList(){
   const container = document.getElementById('dashboardListContainer');
+  const words = dashboardSearchWords();
+  if(words.length){
+    const rows = sortDashboardRows(dashboardSearchRows(words)).map(dashboardRowHtml);
+    const shown = dashboardSearchText.trim();
+    container.innerHTML = dashboardKeyHtml() + dashboardSectionHtml('Search: \u201c' + shown + '\u201d', 'navy', rows,
+      'No orders or enquiries match \u201c' + shown + '\u201d.', null, false,
+      '<span class="dash-clear-search" onclick="clearDashboardSearch()">Clear search</span>');
+    return;
+  }
   if(dashboardActiveFilter === 'home'){
     container.innerHTML = dashboardKeyHtml() + dashboardHomeHtml();
     return;
@@ -6189,9 +6240,9 @@ function dashboardKeyHtml(){
 }
 // A section: coloured heading with its count. On the dashboard the heading
 // opens that list on its own (filterKey); on a list, it has a link back.
-function dashboardSectionHtml(title, tone, rows, emptyText, filterKey, backLink){
+function dashboardSectionHtml(title, tone, rows, emptyText, filterKey, backLink, rightHtml){
   const click = filterKey ? ` clickable" title="Show this list on its own" onclick="setDashboardFilter('${filterKey}')` : '';
-  const right = filterKey ? '<span class="dash-head-more">View list ›</span>' : backLink ? `<span class="dash-back" onclick="setDashboardFilter('home')">‹ Back to dashboard</span>` : '';
+  const right = rightHtml ? rightHtml : filterKey ? '<span class="dash-head-more">View list ›</span>' : backLink ? `<span class="dash-back" onclick="setDashboardFilter('home')">‹ Back to dashboard</span>` : '';
   return `<div class="dash-section"><div class="dash-section-head ${tone}${click}"><span class="dash-head-title">${escHtml(title)}</span> <span class="dash-count"><span>${rows.length}</span></span>${right}</div>` +
     (rows.length ? rows.join('') : `<div class="dash-empty">${escHtml(emptyText)}</div>`) + `</div>`;
 }
