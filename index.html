@@ -593,6 +593,42 @@
   .copybar{position:sticky; bottom:0; background:linear-gradient(180deg, rgba(255,255,255,0) 0%, var(--panel) 30%); padding:12px 0 4px; margin-top:6px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;}
   .draft-options{display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; font-size:12.5px; color:var(--ink-soft); margin-top:4px;}
   .copybar button{flex-shrink:0; white-space:nowrap;}
+  /* Folding form sections (U4/W8, 19 Dec 2026) */
+  .form-sec{border:1px solid var(--line); border-radius:8px; margin:0 0 12px; background:#fff;}
+  .form-sec > summary{list-style:none; cursor:pointer; display:flex; align-items:baseline; gap:10px; padding:11px 14px; border-radius:8px; user-select:none;}
+  .form-sec > summary::-webkit-details-marker{display:none;}
+  .form-sec > summary::before{content:'\25B8'; color:var(--ink-soft); font-size:12px; width:10px; flex:0 0 10px; transition:transform .15s;}
+  .form-sec[open] > summary::before{transform:rotate(90deg);}
+  .form-sec > summary:hover{background:#FAF6EC;}
+  .form-sec > summary:focus-visible{outline:2px solid var(--teal); outline-offset:-2px;}
+  .form-sec-title{font-family:var(--disp); font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink); white-space:nowrap;}
+  .form-sec-sum{font-size:12.5px; color:var(--ink-soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1;}
+  .form-sec[open] > summary .form-sec-sum{visibility:hidden;}
+  .form-sec[open] > summary{border-bottom:1px solid #F0EBE0; border-radius:8px 8px 0 0;}
+  .form-sec-body{padding:12px 14px 4px;}
+  .form-sec-body > fieldset:last-child{margin-bottom:8px;}
+  .form-sec.flash{box-shadow:0 0 0 3px rgba(247,191,74,0.6);}
+  .form-sub{margin:8px 0 12px; border-left:3px solid #EDE6D6; padding-left:10px;}
+  .form-sub > summary{cursor:pointer; font-size:12.5px; font-weight:600; color:var(--ink-soft); padding:4px 0; list-style:none;}
+  .form-sub > summary::-webkit-details-marker{display:none;}
+  .form-sub > summary::before{content:'\25B8  ';}
+  .form-sub[open] > summary::before{content:'\25BE  ';}
+  .form-sub-sum{font-weight:400; margin-left:6px;}
+  .form-sub[open] .form-sub-sum{display:none;}
+  .form-sub-body{padding-top:8px;}
+  .form-sec-all{font-size:12px; margin-left:auto;}
+  /* Send buttons stay on screen when the panes stack (tablet, phone) - U3, 19 Dec 2026 */
+  @media (max-width:900px){
+    #viewBuild .order-page.active .copybar{position:fixed; left:0; right:0; bottom:0; z-index:900; margin:0; padding:10px 14px calc(10px + env(safe-area-inset-bottom)); background:rgba(255,255,255,0.97); border-top:1px solid var(--line); box-shadow:0 -6px 18px rgba(10,26,58,0.18); flex-wrap:nowrap; overflow-x:auto; justify-content:center;}
+    #viewBuild .order-page.active .layout{padding-bottom:76px;}
+  }
+  @media (max-width:640px){
+    .cb-long{display:none;}
+    #viewBuild .order-page.active .copybar{justify-content:flex-start; gap:6px; padding-left:10px; padding-right:10px;}
+    #viewBuild .order-page.active .copybar button{padding:9px 12px; font-size:13px;}
+    .form-sec > summary{padding:12px;}
+    .form-sec-body{padding:10px 12px 2px;}
+  }
   .footer-note{text-align:center; font-size:11px; color:rgba(255,255,255,0.75); margin-top:18px; text-shadow:0 1px 3px rgba(0,0,0,0.4);}
   .mgmt-tabs{display:flex; gap:10px; margin-bottom:14px; flex-wrap:wrap;}
   .mgmt-tabs button{background:var(--panel); border:1px solid var(--line); color:var(--ink-soft); font-size:12.5px;}
@@ -1037,78 +1073,94 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
             <!-- Multi-port orders: the Details page's delivery + products
                  fieldsets move in here (see placeOptionEditor()). -->
             <div id="enquireOptionEditorHost" style="display:none;"></div>
-
-            <fieldset>
-              <legend>Contacts <span class="entity-tag supplier" id="contactEntity-enquire">Supplier</span></legend>
-              <button class="btn-ghost btn-sm" type="button" onclick="loadContactPicker('enquire')">Show available contacts</button>
-              <div class="hint" style="margin-top:6px;">Choose who at the <b>supplier</b> this enquiry goes to — selecting any updates the salutation below.</div>
-              <div id="contactPickerEnquire" style="margin-top:8px;"></div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Greeting</legend>
-              <div class="field">
-                <label for="enqGreeting">Salutation</label>
-                <input type="text" id="enqGreeting" oninput="renderEnquiry()">
-                <div class="salutation-opts" data-page="enquire"></div>
-                <div class="hint">Auto-fills from the supplier's default contact when one is set — edit freely. Defaults to "Dear Sir," (or "Hi Sir,") if no supplier is set yet.</div>
+            <details class="form-sec" data-sec="enq-contacts" data-default-open="1" open>
+              <summary><span class="form-sec-title">Supplier contacts</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Contacts <span class="entity-tag supplier" id="contactEntity-enquire">Supplier</span></legend>
+                <button class="btn-ghost btn-sm" type="button" onclick="loadContactPicker('enquire')">Show available contacts</button>
+                <div class="hint" style="margin-top:6px;">Choose who at the <b>supplier</b> this enquiry goes to — selecting any updates the salutation below.</div>
+                <div id="contactPickerEnquire" style="margin-top:8px;"></div>
+              </fieldset>
               </div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Opening line</legend>
-              <div id="enqOpeningGroup"></div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Additional questions</legend>
-              <label class="opt-inline" style="margin-bottom:6px;">
-                <input type="checkbox" id="enqSpecsRequest" checked onchange="renderEnquiry()"> Please provide copies of the latest product specifications
-              </label>
-              <label class="opt-inline" style="margin-bottom:6px;">
-                <input type="checkbox" id="enqTimingQuestion" onchange="renderEnquiry()"> When would a firm price be available for the vessel's given ETA?
-              </label>
-              <label class="opt-inline" style="margin-bottom:6px;">
-                <input type="checkbox" id="enqFlashPoint" onchange="renderEnquiry()"> Please can you confirm that the Flash Point of the product is guaranteed 60°C min in line with IMO SOLAS requirements?
-              </label>
-              <label class="opt-inline" style="margin-bottom:6px;">
-                <input type="checkbox" id="enqFame" onchange="renderEnquiry()"> Please can you advise if the product contains any FAME/Bio fuel?
-              </label>
-              <label class="opt-inline" style="margin-bottom:6px;">
-                <input type="checkbox" id="enqPaymentTerms" onchange="renderEnquiry()"> Please can you confirm terms for payment?
-              </label>
-              <label class="opt-inline" style="margin-bottom:6px;">
-                <input type="checkbox" id="enqDeliveryMethod" onchange="renderEnquiry()"> Please can you confirm the method of delivery?
-              </label>
-              <label class="opt-inline">
-                <input type="checkbox" id="enqMaxSulphur" onchange="renderEnquiry()"> Please can you advise the maximum sulphur content?
-              </label>
-              <div class="hint">If two or more of the last five are ticked, they're combined into a single "please advise on the following" bullet list instead of separate lines.</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Sign-off line</legend>
-              <div id="enqSignoffGroup"></div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Formatting options</legend>
-              <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="capitaliseHeadersEnquire" onchange="onFormattingOptionChange('capitaliseHeaders','Enquire')"> Capitalise section headers</label>
-              <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="removeBoldEnquire" onchange="onFormattingOptionChange('removeBold','Enquire')"> Remove bold text</label>
-              <label class="opt-inline"><input type="checkbox" id="removeBulletsEnquire" onchange="onFormattingOptionChange('removeBullets','Enquire')"> Remove bullet points</label>
-            <label class="opt-inline"><input type="checkbox" id="numberedNotesEnquire" onchange="onFormattingOptionChange('numberedNotes','Enquire')"> Number operational notes &amp; conditions instead of bullets</label>
-              <div class="hint">Changes the preview and copied text together — never just one or the other.</div>
-            </fieldset>
-
-            <fieldset class="signature-box" id="enqSignatureBox">
-              <div class="signature-box-header" onclick="toggleSignatureBox('enqSignatureBox')">
-                <span class="signature-box-title">Signature<span class="signature-box-current" id="enqSignatureSummary"></span></span>
-                <span class="signature-box-toggle">Change</span>
+            </details>
+            <details class="form-sec" data-sec="enq-questions" data-default-open="1" open>
+              <summary><span class="form-sec-title">Questions</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Additional questions</legend>
+                <label class="opt-inline" style="margin-bottom:6px;">
+                  <input type="checkbox" id="enqSpecsRequest" checked onchange="renderEnquiry()"> Please provide copies of the latest product specifications
+                </label>
+                <label class="opt-inline" style="margin-bottom:6px;">
+                  <input type="checkbox" id="enqTimingQuestion" onchange="renderEnquiry()"> When would a firm price be available for the vessel's given ETA?
+                </label>
+                <label class="opt-inline" style="margin-bottom:6px;">
+                  <input type="checkbox" id="enqFlashPoint" onchange="renderEnquiry()"> Please can you confirm that the Flash Point of the product is guaranteed 60°C min in line with IMO SOLAS requirements?
+                </label>
+                <label class="opt-inline" style="margin-bottom:6px;">
+                  <input type="checkbox" id="enqFame" onchange="renderEnquiry()"> Please can you advise if the product contains any FAME/Bio fuel?
+                </label>
+                <label class="opt-inline" style="margin-bottom:6px;">
+                  <input type="checkbox" id="enqPaymentTerms" onchange="renderEnquiry()"> Please can you confirm terms for payment?
+                </label>
+                <label class="opt-inline" style="margin-bottom:6px;">
+                  <input type="checkbox" id="enqDeliveryMethod" onchange="renderEnquiry()"> Please can you confirm the method of delivery?
+                </label>
+                <label class="opt-inline">
+                  <input type="checkbox" id="enqMaxSulphur" onchange="renderEnquiry()"> Please can you advise the maximum sulphur content?
+                </label>
+                <div class="hint">If two or more of the last five are ticked, they're combined into a single "please advise on the following" bullet list instead of separate lines.</div>
+              </fieldset>
               </div>
-              <div class="signature-box-body">
-              <div id="enqSignatureGroup"></div>
+            </details>
+            <details class="form-sec" data-sec="enq-wording" data-default-open="0">
+              <summary><span class="form-sec-title">Wording</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Greeting</legend>
+                <div class="field">
+                  <label for="enqGreeting">Salutation</label>
+                  <input type="text" id="enqGreeting" oninput="renderEnquiry()">
+                  <div class="salutation-opts" data-page="enquire"></div>
+                  <div class="hint">Auto-fills from the supplier's default contact when one is set — edit freely. Defaults to "Dear Sir," (or "Hi Sir,") if no supplier is set yet.</div>
+                </div>
+              </fieldset>
+
+              <fieldset>
+                <legend>Opening line</legend>
+                <div id="enqOpeningGroup"></div>
+              </fieldset>
+
+              <fieldset>
+                <legend>Sign-off line</legend>
+                <div id="enqSignoffGroup"></div>
+              </fieldset>
+
+              <fieldset class="signature-box" id="enqSignatureBox">
+                <div class="signature-box-header" onclick="toggleSignatureBox('enqSignatureBox')">
+                  <span class="signature-box-title">Signature<span class="signature-box-current" id="enqSignatureSummary"></span></span>
+                  <span class="signature-box-toggle">Change</span>
+                </div>
+                <div class="signature-box-body">
+                <div id="enqSignatureGroup"></div>
+                </div>
+              </fieldset>
               </div>
-            </fieldset>
+            </details>
+            <details class="form-sec" data-sec="enq-more" data-default-open="0">
+              <summary><span class="form-sec-title">More options</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Formatting options</legend>
+                <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="capitaliseHeadersEnquire" onchange="onFormattingOptionChange('capitaliseHeaders','Enquire')"> Capitalise section headers</label>
+                <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="removeBoldEnquire" onchange="onFormattingOptionChange('removeBold','Enquire')"> Remove bold text</label>
+                <label class="opt-inline"><input type="checkbox" id="removeBulletsEnquire" onchange="onFormattingOptionChange('removeBullets','Enquire')"> Remove bullet points</label>
+              <label class="opt-inline"><input type="checkbox" id="numberedNotesEnquire" onchange="onFormattingOptionChange('numberedNotes','Enquire')"> Number operational notes &amp; conditions instead of bullets</label>
+                <div class="hint">Changes the preview and copied text together — never just one or the other.</div>
+              </fieldset>
+              </div>
+            </details>
 
           </div>
         </div>
@@ -1128,8 +1180,8 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
               <label class="opt-inline"><input type="checkbox" id="openDraftToSendEnquire" checked onchange="onDraftOptionChange()"> Open draft to review &amp; send</label>
             </div>
             <div class="copybar">
-              <button class="btn-amber" id="draftEnquireOutlookBtn" onclick="draftEnquireInOutlook()" title="Creates a real draft in your connected Outlook mailbox">✉️ Draft in Outlook</button>
-              <button class="btn-ghost" onclick="copyEnquiryRich()">📋 Copy for email</button>
+              <button class="btn-amber" id="draftEnquireOutlookBtn" onclick="draftEnquireInOutlook()" title="Creates a real draft in your connected Outlook mailbox">✉️ Draft<span class="cb-long"> in Outlook</span></button>
+              <button class="btn-ghost" onclick="copyEnquiryRich()">📋 Copy<span class="cb-long"> for email</span></button>
               <span class="status-msg" id="enquiryCopyStatus">✓ Copied</span>
             </div>
           </div>
@@ -1150,172 +1202,193 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
         </div>
         <div class="panel-body scroll-col" id="formCol">
 
-          <fieldset>
-            <legend>Schedule reminder</legend>
-            <div class="shaded-box">
-            <label class="opt-check">
-              <input type="checkbox" id="reminderEnabled" onchange="onReminderToggle()"> Send reminder
-            </label>
-            <div id="reminderDetailFields" style="display:none;">
+          <details class="form-sec" data-sec="quote-customer" data-default-open="1" open>
+            <summary><span class="form-sec-title">Customer</span><span class="form-sec-sum"></span></summary>
+            <div class="form-sec-body">
+            <fieldset>
+              <legend>Quotation reference</legend>
               <div class="row">
-                <div class="field">
-                  <label for="reminderDatetime">Date &amp; time</label>
-                  <input type="datetime-local" id="reminderDatetime" oninput="onReminderFieldChange()">
-                </div>
-                <div class="field">
-                  <label class="opt-check" style="margin-top:23px; height:35.5px; font-weight:600;">
-                    <input type="checkbox" id="reminderIsLocalTime" checked onchange="onReminderFieldChange()"> Local time (at the port)
-                  </label>
-                </div>
+                <div class="field"><label for="quoteRef">Reference</label><input type="text" id="quoteRef" oninput="render()"></div>
+                <div class="field"><label for="quoteDate">Date issued</label><input type="date" id="quoteDate" oninput="render()"></div>
               </div>
-              <div class="field">
-                <label for="reminderMessage">Message (optional — shown as the first line of the email)</label>
-                <input type="text" id="reminderMessage" placeholder="e.g. Firm prices for this enquiry today">
+              <div class="hint">Used on the formal PDF quotation (and shown there only, not in the email version).</div>
+            </fieldset>
+
+            <fieldset>
+              <legend>Customer details</legend>
+              <div class="field autocomplete">
+                <label for="vessel">Vessel</label>
+                <input type="text" id="vessel" placeholder="Start typing a vessel name..." autocomplete="off"
+                  oninput="onVesselInput()" onfocus="onVesselInput()" onkeydown="handleAutocompleteKeydown(event,'vesselList')" onblur="setTimeout(hideVesselList,150)">
+                <div class="ac-list" id="vesselList"></div>
+                <div class="vessel-meta-line" id="vesselMetaLine"></div>
               </div>
-              <div class="hint" id="reminderStatusHint" style="margin-bottom:8px;"></div>
-            </div>
-            </div>
-          </fieldset>
+              <div class="field autocomplete">
+                <label for="vOwner">Registered owner</label>
+                <input type="text" id="vOwner" placeholder="Start typing an owner name..." autocomplete="off"
+                  oninput="onOwnerInput()" onfocus="onOwnerInput()" onkeydown="handleAutocompleteKeydown(event,'ownerListOrder')" onblur="setTimeout(hideOwnerList,150)">
+                <div class="ac-list" id="ownerListOrder"></div>
+              </div>
+              <details class="form-sub" id="vesselSpecificsFold">
+                <summary>Vessel specifics and buyer <span class="form-sub-sum" id="vesselSpecificsSum"></span></summary>
+                <div class="form-sub-body">
+                  <label class="opt-inline" style="margin-bottom:10px;"><input type="checkbox" id="showVesselSpecifics" onchange="render()"> Display vessel specifics on quote</label>
+                  <div class="row">
+                    <div class="field"><label for="vIMO">IMO</label><input type="text" inputmode="numeric" id="vIMO" oninput="sanitizeInt(this); render()"></div>
+                    <div class="field"><label for="vFlag">Flag</label><input type="text" id="vFlag" oninput="render()"></div>
+                  </div>
+                  <div class="field"><label for="vFitting">Fuel fitting</label><input type="text" id="vFitting" oninput="render()"></div>
+                  <label class="opt-inline" style="font-size:12px;"><input type="checkbox" id="buyerOverrideToggle" onchange="onOwnerInput()"> Buyer is a supplier or agent, not the registered owner</label>
+                </div>
+              </details>
+            </fieldset>
 
-          <fieldset>
-            <legend>Quotation reference</legend>
-            <div class="row">
-              <div class="field"><label for="quoteRef">Reference</label><input type="text" id="quoteRef" oninput="render()"></div>
-              <div class="field"><label for="quoteDate">Date issued</label><input type="date" id="quoteDate" oninput="render()"></div>
+            <fieldset>
+              <legend>Contacts <span class="entity-tag customer" id="contactEntity-quote">Customer</span></legend>
+              <button class="btn-ghost btn-sm" type="button" onclick="loadContactPicker('quote')">Show available contacts</button>
+              <div class="hint" style="margin-top:6px;">Choose who on the <b>customer</b> side this quote goes to — the vessel's own contacts or the registered owner / buyer's — selecting any updates the salutation below.</div>
+              <div id="contactPickerQuote" style="margin-top:8px;"></div>
+            </fieldset>
             </div>
-            <div class="hint">Used on the formal PDF quotation (and shown there only, not in the email version).</div>
-          </fieldset>
+          </details>
+          <details class="form-sec" data-sec="quote-prices" data-default-open="1" open>
+            <summary><span class="form-sec-title">Prices</span><span class="form-sec-sum"></span></summary>
+            <div class="form-sec-body">
+            <fieldset>
+              <legend>Products &amp; pricing<span class="opt-suffix"></span></legend>
+              <div id="productBlocksQuote"></div>
+              <div class="hint" style="margin-top:8px;">To add, remove, or change products, quantities, or specs, go to the <b>Order</b> page — this page is for pricing only.</div>
+              <div class="field" style="margin-top:14px;">
+                <label for="taxStatus">Tax status <span style="font-weight:400; color:var(--ink-soft);">(optional)</span></label>
+                <select id="taxStatus" onchange="onTaxStatusChange()">
+                  <option value="">— None —</option>
+                  <option value="Duty and VAT Free">Duty and VAT Free</option>
+                  <option value="Duty and VAT Paid">Duty and VAT Paid</option>
+                  <option value="Duty Free">Duty Free</option>
+                  <option value="Duty Free and VAT Paid">Duty Free and VAT Paid</option>
+                  <option value="Duty Paid and VAT Free">Duty Paid and VAT Free</option>
+                  <option value="Export Duty Free">Export Duty Free</option>
+                  <option value="Plaisance">Plaisance</option>
+                  <option value="Tax Free">Tax Free</option>
+                  <option value="VAT Free">VAT Free</option>
+                  <option value="VAT Included">VAT Included</option>
+                </select>
+                <div class="hint">If set, shown as a note under the pricing on the Quote, Supply Confirmation, and Customer Confirmation — emails and PDFs alike. Leave as "— None —" to omit, or to instead choose it directly on the Invoice page.</div>
+              </div>
+            </fieldset>
 
-          <fieldset>
-            <legend>Customer details</legend>
-            <div class="field autocomplete">
-              <label for="vessel">Vessel</label>
-              <input type="text" id="vessel" placeholder="Start typing a vessel name..." autocomplete="off"
-                oninput="onVesselInput()" onfocus="onVesselInput()" onkeydown="handleAutocompleteKeydown(event,'vesselList')" onblur="setTimeout(hideVesselList,150)">
-              <div class="ac-list" id="vesselList"></div>
-              <div class="vessel-meta-line" id="vesselMetaLine"></div>
-            </div>
-            <label class="opt-inline" style="margin-bottom:10px;">
-              <input type="checkbox" id="showVesselSpecifics" onchange="render()"> Display vessel specifics on quote
-            </label>
-            <div class="row">
-              <div class="field"><label for="vIMO">IMO</label><input type="text" inputmode="numeric" id="vIMO" oninput="sanitizeInt(this); render()"></div>
-              <div class="field"><label for="vFlag">Flag</label><input type="text" id="vFlag" oninput="render()"></div>
-            </div>
-            <div class="field autocomplete">
-              <label for="vOwner">Registered owner</label>
-              <input type="text" id="vOwner" placeholder="Start typing an owner name..." autocomplete="off"
-                oninput="onOwnerInput()" onfocus="onOwnerInput()" onkeydown="handleAutocompleteKeydown(event,'ownerListOrder')" onblur="setTimeout(hideOwnerList,150)">
-              <div class="ac-list" id="ownerListOrder"></div>
-              <label class="opt-inline" style="margin-top:6px; font-size:12px;">
-                <input type="checkbox" id="buyerOverrideToggle" onchange="onOwnerInput()">
-                Buyer is a supplier or agent, not the registered owner
+            <fieldset>
+              <legend>Order total</legend>
+              <label class="opt-inline" style="margin-bottom:6px;">
+                <input type="checkbox" id="showOrderTotal" onchange="render(); syncSupOrderTotalFromQuote(); syncCustOrderTotalFromQuote();"> Show estimated total cost at the bottom of the quote
               </label>
+              <div class="hint">Adds up every product's price × quantity, plus any fees, grouped by currency. Only totals lines where the price and quantity units are compatible (e.g. both litres, or convertible like litres ↔ tonnes) — anything it can't safely convert (like a per-truck fee) is left out and flagged.</div>
+            </fieldset>
             </div>
-            <div class="field"><label for="vFitting">Fuel fitting</label><input type="text" id="vFitting" oninput="render()"></div>
-          </fieldset>
+          </details>
+          <details class="form-sec" data-sec="quote-terms" data-default-open="0">
+            <summary><span class="form-sec-title">Terms</span><span class="form-sec-sum"></span></summary>
+            <div class="form-sec-body">
+            <fieldset>
+              <legend>Payment terms</legend>
+              <div class="opt-group" id="paymentGroup"></div>
+            </fieldset>
 
-          <fieldset>
-            <legend>Contacts <span class="entity-tag customer" id="contactEntity-quote">Customer</span></legend>
-            <button class="btn-ghost btn-sm" type="button" onclick="loadContactPicker('quote')">Show available contacts</button>
-            <div class="hint" style="margin-top:6px;">Choose who on the <b>customer</b> side this quote goes to — the vessel's own contacts or the registered owner / buyer's — selecting any updates the salutation below.</div>
-            <div id="contactPickerQuote" style="margin-top:8px;"></div>
-          </fieldset>
-
-          <fieldset>
-            <legend>Greeting</legend>
-            <div class="field">
-              <label for="greeting">Salutation</label>
-              <input type="text" id="greeting" value="Dear Captain," oninput="render()">
-              <div class="salutation-opts" data-page="quote"></div>
-              <div class="hint">Defaults to the registered owner's listed contact when you pick a vessel — edit freely, or use "Show available contacts" above.</div>
-            </div>
-          </fieldset>
-
-          <fieldset>
-            <legend>Opening line</legend>
-            <div class="opt-group" id="openingGroup"></div>
-          </fieldset>
-
-          <fieldset>
-            <legend>Products &amp; pricing<span class="opt-suffix"></span></legend>
-            <div id="productBlocksQuote"></div>
-            <div class="hint" style="margin-top:8px;">To add, remove, or change products, quantities, or specs, go to the <b>Order</b> page — this page is for pricing only.</div>
-            <div class="field" style="margin-top:14px;">
-              <label for="taxStatus">Tax status <span style="font-weight:400; color:var(--ink-soft);">(optional)</span></label>
-              <select id="taxStatus" onchange="onTaxStatusChange()">
-                <option value="">— None —</option>
-                <option value="Duty and VAT Free">Duty and VAT Free</option>
-                <option value="Duty and VAT Paid">Duty and VAT Paid</option>
-                <option value="Duty Free">Duty Free</option>
-                <option value="Duty Free and VAT Paid">Duty Free and VAT Paid</option>
-                <option value="Duty Paid and VAT Free">Duty Paid and VAT Free</option>
-                <option value="Export Duty Free">Export Duty Free</option>
-                <option value="Plaisance">Plaisance</option>
-                <option value="Tax Free">Tax Free</option>
-                <option value="VAT Free">VAT Free</option>
-                <option value="VAT Included">VAT Included</option>
-              </select>
-              <div class="hint">If set, shown as a note under the pricing on the Quote, Supply Confirmation, and Customer Confirmation — emails and PDFs alike. Leave as "— None —" to omit, or to instead choose it directly on the Invoice page.</div>
-            </div>
-          </fieldset>
-
-          <fieldset>
-            <legend>Payment terms</legend>
-            <div class="opt-group" id="paymentGroup"></div>
-          </fieldset>
-
-          <fieldset>
-            <legend>Validity</legend>
-            <div class="field">
-              <label for="validityMins">Valid for (minutes)</label>
-              <input type="text" inputmode="numeric" id="validityMins" placeholder="blank = omit from quote" oninput="sanitizeInt(this); render()">
-              <div class="hint">"Valid to booking within [X] minutes and thereafter may be subject to change without notice."</div>
-            </div>
-          </fieldset>
-
-          <fieldset>
-            <legend>Operational notes</legend>
-            <div class="opt-group" id="notesGroup"></div>
-            <div class="field" style="margin-top:10px;">
-              <label>Add custom note(s)</label>
-              <div id="customNotesContainer"></div>
-              <button class="btn-ghost btn-sm" onclick="addCustomNoteField()">+ Add another custom note</button>
-              <span class="status-msg" id="noteSaveStatus">✓ Saved</span>
-            </div>
-          </fieldset>
-
-          <fieldset>
-            <legend>Order total</legend>
-            <label class="opt-inline" style="margin-bottom:6px;">
-              <input type="checkbox" id="showOrderTotal" onchange="render(); syncSupOrderTotalFromQuote(); syncCustOrderTotalFromQuote();"> Show estimated total cost at the bottom of the quote
-            </label>
-            <div class="hint">Adds up every product's price × quantity, plus any fees, grouped by currency. Only totals lines where the price and quantity units are compatible (e.g. both litres, or convertible like litres ↔ tonnes) — anything it can't safely convert (like a per-truck fee) is left out and flagged.</div>
-          </fieldset>
-
-          <fieldset>
-            <legend>Sign-off line</legend>
-            <div class="opt-group" id="signoffGroup"></div>
-          </fieldset>
-
-          <fieldset>
-            <legend>Formatting options</legend>
-            <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="capitaliseHeadersQuote" onchange="onFormattingOptionChange('capitaliseHeaders','Quote')"> Capitalise section headers</label>
-            <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="removeBoldQuote" onchange="onFormattingOptionChange('removeBold','Quote')"> Remove bold text</label>
-            <label class="opt-inline"><input type="checkbox" id="removeBulletsQuote" onchange="onFormattingOptionChange('removeBullets','Quote')"> Remove bullet points</label>
-            <label class="opt-inline"><input type="checkbox" id="numberedNotesQuote" onchange="onFormattingOptionChange('numberedNotes','Quote')"> Number operational notes &amp; conditions instead of bullets</label>
-            <div class="hint">Changes the preview and copied text together — never just one or the other.</div>
-          </fieldset>
-
-          <fieldset class="signature-box" id="signatureBox">
-              <div class="signature-box-header" onclick="toggleSignatureBox('signatureBox')">
-                <span class="signature-box-title">Signature<span class="signature-box-current" id="signatureSummary"></span></span>
-                <span class="signature-box-toggle">Change</span>
+            <fieldset>
+              <legend>Validity</legend>
+              <div class="field">
+                <label for="validityMins">Valid for (minutes)</label>
+                <input type="text" inputmode="numeric" id="validityMins" placeholder="blank = omit from quote" oninput="sanitizeInt(this); render()">
+                <div class="hint">"Valid to booking within [X] minutes and thereafter may be subject to change without notice."</div>
               </div>
-              <div class="signature-box-body">
-            <div class="opt-group" id="signatureGroup"></div>
+            </fieldset>
+
+            <fieldset>
+              <legend>Operational notes</legend>
+              <div class="opt-group" id="notesGroup"></div>
+              <div class="field" style="margin-top:10px;">
+                <label>Add custom note(s)</label>
+                <div id="customNotesContainer"></div>
+                <button class="btn-ghost btn-sm" onclick="addCustomNoteField()">+ Add another custom note</button>
+                <span class="status-msg" id="noteSaveStatus">✓ Saved</span>
               </div>
-          </fieldset>
+            </fieldset>
+            </div>
+          </details>
+          <details class="form-sec" data-sec="quote-wording" data-default-open="0">
+            <summary><span class="form-sec-title">Wording</span><span class="form-sec-sum"></span></summary>
+            <div class="form-sec-body">
+            <fieldset>
+              <legend>Greeting</legend>
+              <div class="field">
+                <label for="greeting">Salutation</label>
+                <input type="text" id="greeting" value="Dear Captain," oninput="render()">
+                <div class="salutation-opts" data-page="quote"></div>
+                <div class="hint">Defaults to the registered owner's listed contact when you pick a vessel — edit freely, or use "Show available contacts" above.</div>
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>Opening line</legend>
+              <div class="opt-group" id="openingGroup"></div>
+            </fieldset>
+
+            <fieldset>
+              <legend>Sign-off line</legend>
+              <div class="opt-group" id="signoffGroup"></div>
+            </fieldset>
+
+            <fieldset class="signature-box" id="signatureBox">
+                <div class="signature-box-header" onclick="toggleSignatureBox('signatureBox')">
+                  <span class="signature-box-title">Signature<span class="signature-box-current" id="signatureSummary"></span></span>
+                  <span class="signature-box-toggle">Change</span>
+                </div>
+                <div class="signature-box-body">
+              <div class="opt-group" id="signatureGroup"></div>
+                </div>
+            </fieldset>
+            </div>
+          </details>
+          <details class="form-sec" data-sec="quote-more" data-default-open="0">
+            <summary><span class="form-sec-title">More options</span><span class="form-sec-sum"></span></summary>
+            <div class="form-sec-body">
+            <fieldset>
+              <legend>Schedule reminder</legend>
+              <div class="shaded-box">
+              <label class="opt-check">
+                <input type="checkbox" id="reminderEnabled" onchange="onReminderToggle()"> Send reminder
+              </label>
+              <div id="reminderDetailFields" style="display:none;">
+                <div class="row">
+                  <div class="field">
+                    <label for="reminderDatetime">Date &amp; time</label>
+                    <input type="datetime-local" id="reminderDatetime" oninput="onReminderFieldChange()">
+                  </div>
+                  <div class="field">
+                    <label class="opt-check" style="margin-top:23px; height:35.5px; font-weight:600;">
+                      <input type="checkbox" id="reminderIsLocalTime" checked onchange="onReminderFieldChange()"> Local time (at the port)
+                    </label>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="reminderMessage">Message (optional — shown as the first line of the email)</label>
+                  <input type="text" id="reminderMessage" placeholder="e.g. Firm prices for this enquiry today">
+                </div>
+                <div class="hint" id="reminderStatusHint" style="margin-bottom:8px;"></div>
+              </div>
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>Formatting options</legend>
+              <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="capitaliseHeadersQuote" onchange="onFormattingOptionChange('capitaliseHeaders','Quote')"> Capitalise section headers</label>
+              <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="removeBoldQuote" onchange="onFormattingOptionChange('removeBold','Quote')"> Remove bold text</label>
+              <label class="opt-inline"><input type="checkbox" id="removeBulletsQuote" onchange="onFormattingOptionChange('removeBullets','Quote')"> Remove bullet points</label>
+              <label class="opt-inline"><input type="checkbox" id="numberedNotesQuote" onchange="onFormattingOptionChange('numberedNotes','Quote')"> Number operational notes &amp; conditions instead of bullets</label>
+              <div class="hint">Changes the preview and copied text together — never just one or the other.</div>
+            </fieldset>
+            </div>
+          </details>
 
         </div>
       </div>
@@ -1338,9 +1411,9 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
             <label class="opt-inline"><input type="checkbox" id="attachSpecsQuote" onchange="onAttachSpecsChange('quote')"> Attach spec sheets</label>
           </div>
           <div class="copybar">
-            <button class="btn-amber" id="draftQuoteOutlookBtn" onclick="draftQuoteInOutlook()" title="Creates a real draft in your connected Outlook mailbox">✉️ Draft in Outlook</button>
-            <button class="btn-ghost" onclick="copyRich()">📋 Copy for email</button>
-            <button class="btn-ghost" onclick="openPdfQuotation('quotation', this)" title="Generates and downloads a real PDF (via headless Chrome), saved for later viewing too">📄 Download PDF Quotation</button>
+            <button class="btn-amber" id="draftQuoteOutlookBtn" onclick="draftQuoteInOutlook()" title="Creates a real draft in your connected Outlook mailbox">✉️ Draft<span class="cb-long"> in Outlook</span></button>
+            <button class="btn-ghost" onclick="copyRich()">📋 Copy<span class="cb-long"> for email</span></button>
+            <button class="btn-ghost" onclick="openPdfQuotation('quotation', this)" title="Generates and downloads a real PDF (via headless Chrome), saved for later viewing too">📄 <span class="cb-long">Download </span>PDF<span class="cb-long"> Quotation</span></button>
             <span class="status-msg" id="copyStatus">✓ Copied</span>
           </div>
           <div id="profitSummaryQuote"></div>
@@ -1362,152 +1435,173 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
           </div>
           <div class="panel-body scroll-col" id="supplyFormCol">
 
-            <fieldset>
-              <legend>Order number</legend>
-              <div class="input-with-btn">
-                <div class="field"><label for="orderNumberSupply">Order number</label><input type="text" id="orderNumberSupply" placeholder="e.g. RF1746" oninput="syncOrderNumber(this.value)"></div>
-                <button class="btn-ghost btn-sm" onclick="manuallyAssignNextOrderNumber()">Assign next</button>
-              </div>
-              <div class="hint">Shared with Customer Confirmation. Only assign this once a quote actually progresses to an order — leave blank until then. The actual number isn't taken from the counter until the order is saved, so clicking this and not saving costs nothing.</div>
-            </fieldset>
-
-            <fieldset id="nominateOptionsFieldset" style="display:none;">
-              <legend>Options being nominated</legend>
-              <div id="nominateOptionsList"></div>
-              <div class="hint">Tick each supply option the customer is taking. Each gets its own nomination to its supplier &mdash; switch to it with the tabs at the top and send it from this page. With two or more nominated, each nomination's order number carries the option letter (e.g. RF1770A, RF1770B). All nominated options go on the customer's Confirmation and Invoice.</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Supplier<span class="opt-suffix"></span></legend>
-              <div class="field autocomplete">
-                <label for="supplierName">Supplier</label>
-                <input type="text" id="supplierName" placeholder="Start typing a supplier name..." autocomplete="off"
-                  oninput="onSupplierInput()" onfocus="onSupplierFocus()" onkeydown="handleAutocompleteKeydown(event,'supplierList')" onblur="setTimeout(hideSupplierList,150)">
-                <div class="ac-list" id="supplierList"></div>
-              </div>
-              <label class="opt-inline" style="margin-top:8px; color:#B3492E; font-weight:600;">
-                <input type="checkbox" id="brokeredDeal" onchange="onBrokeredDealChange(this.checked)">
-                Brokered Deal
-              </label>
-              <div class="hint" style="margin:2px 0 8px;">Displays customer sale price and commission on supplier confirmation. Only applies to the primary supplier.</div>
-              <label class="opt-inline" id="multiSupplierModeLabel" style="display:none; margin-top:8px;">
-                <input type="checkbox" id="multiSupplierMode" onchange="toggleMultiSupplierMode(this.checked)">
-                Products ordered are being supplied by more than one supplier
-              </label>
-              <div id="multiSupplierSection" style="display:none; margin-top:10px;">
-                <div class="hint" style="margin-bottom:8px;">Assign a supplier to each product \u2014 defaults to the supplier above. This can't be left blank; clear a field and it'll revert to its last value.</div>
-                <div id="perProductSupplierList"></div>
-                <datalist id="supplierDatalist"></datalist>
-              </div>
-              <div class="hint">Vessel, port, ETA and product/spec details are shared with the Order page — set those there first.</div>
-            </fieldset>
-
-            <fieldset id="supplierViewFieldset" style="display:none;">
-              <legend>Viewing confirmation for</legend>
-              <div class="field">
-                <select id="supplierViewSelector" onchange="onSupplierViewChange(this.value)"></select>
-              </div>
-              <div class="hint">The products, pricing, and copy/PDF buttons below only show this supplier's part of the order. Each supplier gets their own order number letter (e.g. RF1746A, RF1746B) and their own confirmation status.</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Local Agent <span style="font-weight:400; text-transform:none; color:var(--ink-soft);">(optional)</span></legend>
-              <div class="field autocomplete">
-                <label for="agentNameSupply">Agent name</label>
-                <input type="text" id="agentNameSupply" placeholder="Start typing an agent name..." autocomplete="off"
-                  oninput="onAgentInput('agentNameSupply','agentListSupply')" onfocus="onAgentInput('agentNameSupply','agentListSupply')" onkeydown="handleAutocompleteKeydown(event,'agentListSupply')" onblur="setTimeout(hideAgentList,150)">
-                <div class="ac-list" id="agentListSupply"></div>
-              </div>
-              <div id="agentContactPickerSupply"></div>
-              <div id="agentDetailsSupply" style="display:none;">
-                <div class="field"><label for="agentContactNameSupply">Contact name</label><input type="text" id="agentContactNameSupply" oninput="onAgentDetailInput('Supply')"></div>
-                <div class="row">
-                  <div class="field"><label for="agentTelephoneSupply">Telephone</label><input type="text" id="agentTelephoneSupply" oninput="onAgentDetailInput('Supply')"></div>
-                  <div class="field"><label for="agentEmailSupply">Email</label><input type="text" id="agentEmailSupply" oninput="onAgentDetailInput('Supply')"></div>
+            <details class="form-sec" data-sec="sup-supplier" data-default-open="1" open>
+              <summary><span class="form-sec-title">Supplier</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Order number</legend>
+                <div class="input-with-btn">
+                  <div class="field"><label for="orderNumberSupply">Order number</label><input type="text" id="orderNumberSupply" placeholder="e.g. RF1746" oninput="syncOrderNumber(this.value)"></div>
+                  <button class="btn-ghost btn-sm" onclick="manuallyAssignNextOrderNumber()">Assign next</button>
                 </div>
-                <div class="field"><label for="agentNotesSupply">Notes</label><textarea id="agentNotesSupply" rows="2" style="width:100%; font-family:inherit; font-size:13px; padding:8px; border:1px solid var(--line); border-radius:6px;" oninput="onAgentDetailInput('Supply')"></textarea></div>
-                <div class="hint">This is this order's own copy of the agent's details, used on the documents/emails — pick from or edit the agent's saved contacts above, or type a one-off override here just for this order.</div>
+                <div class="hint">Shared with Customer Confirmation. Only assign this once a quote actually progresses to an order — leave blank until then. The actual number isn't taken from the counter until the order is saved, so clicking this and not saving costs nothing.</div>
+              </fieldset>
+
+              <fieldset id="nominateOptionsFieldset" style="display:none;">
+                <legend>Options being nominated</legend>
+                <div id="nominateOptionsList"></div>
+                <div class="hint">Tick each supply option the customer is taking. Each gets its own nomination to its supplier &mdash; switch to it with the tabs at the top and send it from this page. With two or more nominated, each nomination's order number carries the option letter (e.g. RF1770A, RF1770B). All nominated options go on the customer's Confirmation and Invoice.</div>
+              </fieldset>
+
+              <fieldset>
+                <legend>Supplier<span class="opt-suffix"></span></legend>
+                <div class="field autocomplete">
+                  <label for="supplierName">Supplier</label>
+                  <input type="text" id="supplierName" placeholder="Start typing a supplier name..." autocomplete="off"
+                    oninput="onSupplierInput()" onfocus="onSupplierFocus()" onkeydown="handleAutocompleteKeydown(event,'supplierList')" onblur="setTimeout(hideSupplierList,150)">
+                  <div class="ac-list" id="supplierList"></div>
+                </div>
+                <label class="opt-inline" style="margin-top:8px; color:#B3492E; font-weight:600;">
+                  <input type="checkbox" id="brokeredDeal" onchange="onBrokeredDealChange(this.checked)">
+                  Brokered Deal
+                </label>
+                <div class="hint" style="margin:2px 0 8px;">Displays customer sale price and commission on supplier confirmation. Only applies to the primary supplier.</div>
+                <label class="opt-inline" id="multiSupplierModeLabel" style="display:none; margin-top:8px;">
+                  <input type="checkbox" id="multiSupplierMode" onchange="toggleMultiSupplierMode(this.checked)">
+                  Products ordered are being supplied by more than one supplier
+                </label>
+                <div id="multiSupplierSection" style="display:none; margin-top:10px;">
+                  <div class="hint" style="margin-bottom:8px;">Assign a supplier to each product \u2014 defaults to the supplier above. This can't be left blank; clear a field and it'll revert to its last value.</div>
+                  <div id="perProductSupplierList"></div>
+                  <datalist id="supplierDatalist"></datalist>
+                </div>
+                <div class="hint">Vessel, port, ETA and product/spec details are shared with the Order page — set those there first.</div>
+              </fieldset>
+
+              <fieldset id="supplierViewFieldset" style="display:none;">
+                <legend>Viewing confirmation for</legend>
+                <div class="field">
+                  <select id="supplierViewSelector" onchange="onSupplierViewChange(this.value)"></select>
+                </div>
+                <div class="hint">The products, pricing, and copy/PDF buttons below only show this supplier's part of the order. Each supplier gets their own order number letter (e.g. RF1746A, RF1746B) and their own confirmation status.</div>
+              </fieldset>
+
+              <fieldset>
+                <legend>Contacts <span class="entity-tag supplier" id="contactEntity-supply">Supplier</span></legend>
+                <button class="btn-ghost btn-sm" type="button" onclick="loadContactPicker('supply')">Show available contacts</button>
+                <div class="hint" style="margin-top:6px;">Pick any number of the supplier's contacts to address this to — selecting any updates the salutation below. In multi-supplier mode, this follows whichever supplier's confirmation you're currently viewing.</div>
+                <div id="contactPickerSupply" style="margin-top:8px;"></div>
+              </fieldset>
               </div>
-              <div class="hint">Shared with Customer Confirmation. Appears on the Supply and Customer Confirmation emails/PDFs only — never on the Invoice.</div>
-            </fieldset>
+            </details>
+            <details class="form-sec" data-sec="sup-prices" data-default-open="1" open>
+              <summary><span class="form-sec-title">Prices</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Products &amp; purchase pricing<span class="opt-suffix"></span></legend>
+                <div id="productBlocksSupply"></div>
+                <div class="hint" style="margin-top:8px;">Purchase prices are used only on this Supply Confirmation (never shown on the Quote, Customer Confirmation, or Invoice). To add, remove, or change products, quantities, or specs, go to the <b>Order</b> page.</div>
+              </fieldset>
 
-            <fieldset>
-              <legend>Contacts <span class="entity-tag supplier" id="contactEntity-supply">Supplier</span></legend>
-              <button class="btn-ghost btn-sm" type="button" onclick="loadContactPicker('supply')">Show available contacts</button>
-              <div class="hint" style="margin-top:6px;">Pick any number of the supplier's contacts to address this to — selecting any updates the salutation below. In multi-supplier mode, this follows whichever supplier's confirmation you're currently viewing.</div>
-              <div id="contactPickerSupply" style="margin-top:8px;"></div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Greeting</legend>
-              <div class="field">
-                <label for="supGreeting">Salutation</label>
-                <input type="text" id="supGreeting" oninput="renderSupply()">
-                <div class="salutation-opts" data-page="supply"></div>
-                <div class="hint">Auto-fills from the supplier's default contact when you pick one above — edit freely.</div>
+              <fieldset>
+                <legend>Order total</legend>
+                <label class="opt-inline" style="margin-bottom:6px;">
+                  <input type="checkbox" id="showSupplyOrderTotal" onchange="supOrderTotalManuallySet=true; renderSupply();"> Show estimated total cost at the bottom of the confirmation
+                </label>
+                <div class="hint">Same as the Quote page's order total, but using purchase prices instead of selling prices.</div>
+              </fieldset>
               </div>
-            </fieldset>
+            </details>
+            <details class="form-sec" data-sec="sup-terms" data-default-open="0">
+              <summary><span class="form-sec-title">Terms</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Payment terms</legend>
+                <div class="opt-group" id="supPaymentGroup"></div>
+                <div class="hint">Matches the Quote page's terms by default — stored separately here, so changing one doesn't affect the other.</div>
+              </fieldset>
 
-            <fieldset>
-              <legend>Opening line</legend>
-              <div id="supOpeningGroup"></div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Products &amp; purchase pricing<span class="opt-suffix"></span></legend>
-              <div id="productBlocksSupply"></div>
-              <div class="hint" style="margin-top:8px;">Purchase prices are used only on this Supply Confirmation (never shown on the Quote, Customer Confirmation, or Invoice). To add, remove, or change products, quantities, or specs, go to the <b>Order</b> page.</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Payment terms</legend>
-              <div class="opt-group" id="supPaymentGroup"></div>
-              <div class="hint">Matches the Quote page's terms by default — stored separately here, so changing one doesn't affect the other.</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Order total</legend>
-              <label class="opt-inline" style="margin-bottom:6px;">
-                <input type="checkbox" id="showSupplyOrderTotal" onchange="supOrderTotalManuallySet=true; renderSupply();"> Show estimated total cost at the bottom of the confirmation
-              </label>
-              <div class="hint">Same as the Quote page's order total, but using purchase prices instead of selling prices.</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Sign-off line</legend>
-              <div id="supSignoffGroup"></div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Operational notes</legend>
-              <div class="opt-group" id="supNotesGroup"></div>
-              <div class="field" style="margin-top:10px;">
-                <label>Add custom note(s)</label>
-                <div id="supCustomNotesContainer"></div>
-                <button class="btn-ghost btn-sm" onclick="addSupCustomNoteField()">+ Add another custom note</button>
-                <span class="status-msg" id="supNoteSaveStatus">✓ Saved</span>
+              <fieldset>
+                <legend>Operational notes</legend>
+                <div class="opt-group" id="supNotesGroup"></div>
+                <div class="field" style="margin-top:10px;">
+                  <label>Add custom note(s)</label>
+                  <div id="supCustomNotesContainer"></div>
+                  <button class="btn-ghost btn-sm" onclick="addSupCustomNoteField()">+ Add another custom note</button>
+                  <span class="status-msg" id="supNoteSaveStatus">✓ Saved</span>
+                </div>
+                <div class="hint">Separate from the Quote/Customer Confirmation notes — these are supplier-facing only and never carry across.</div>
+              </fieldset>
               </div>
-              <div class="hint">Separate from the Quote/Customer Confirmation notes — these are supplier-facing only and never carry across.</div>
-            </fieldset>
+            </details>
+            <details class="form-sec" data-sec="sup-wording" data-default-open="0">
+              <summary><span class="form-sec-title">Wording</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Greeting</legend>
+                <div class="field">
+                  <label for="supGreeting">Salutation</label>
+                  <input type="text" id="supGreeting" oninput="renderSupply()">
+                  <div class="salutation-opts" data-page="supply"></div>
+                  <div class="hint">Auto-fills from the supplier's default contact when you pick one above — edit freely.</div>
+                </div>
+              </fieldset>
 
-            <fieldset>
-              <legend>Formatting options</legend>
-              <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="capitaliseHeadersSupply" onchange="onFormattingOptionChange('capitaliseHeaders','Supply')"> Capitalise section headers</label>
-              <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="removeBoldSupply" onchange="onFormattingOptionChange('removeBold','Supply')"> Remove bold text</label>
-              <label class="opt-inline"><input type="checkbox" id="removeBulletsSupply" onchange="onFormattingOptionChange('removeBullets','Supply')"> Remove bullet points</label>
-            <label class="opt-inline"><input type="checkbox" id="numberedNotesSupply" onchange="onFormattingOptionChange('numberedNotes','Supply')"> Number operational notes &amp; conditions instead of bullets</label>
-              <div class="hint">Changes the preview and copied text together — never just one or the other.</div>
-            </fieldset>
+              <fieldset>
+                <legend>Opening line</legend>
+                <div id="supOpeningGroup"></div>
+              </fieldset>
 
-            <fieldset class="signature-box" id="supSignatureBox">
-              <div class="signature-box-header" onclick="toggleSignatureBox('supSignatureBox')">
-                <span class="signature-box-title">Signature<span class="signature-box-current" id="supSignatureSummary"></span></span>
-                <span class="signature-box-toggle">Change</span>
+              <fieldset>
+                <legend>Sign-off line</legend>
+                <div id="supSignoffGroup"></div>
+              </fieldset>
+
+              <fieldset class="signature-box" id="supSignatureBox">
+                <div class="signature-box-header" onclick="toggleSignatureBox('supSignatureBox')">
+                  <span class="signature-box-title">Signature<span class="signature-box-current" id="supSignatureSummary"></span></span>
+                  <span class="signature-box-toggle">Change</span>
+                </div>
+                <div class="signature-box-body">
+                <div id="supSignatureGroup"></div>
+                </div>
+              </fieldset>
               </div>
-              <div class="signature-box-body">
-              <div id="supSignatureGroup"></div>
+            </details>
+            <details class="form-sec" data-sec="sup-more" data-default-open="0">
+              <summary><span class="form-sec-title">More options</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Local Agent <span style="font-weight:400; text-transform:none; color:var(--ink-soft);">(optional)</span></legend>
+                <div class="field autocomplete">
+                  <label for="agentNameSupply">Agent name</label>
+                  <input type="text" id="agentNameSupply" placeholder="Start typing an agent name..." autocomplete="off"
+                    oninput="onAgentInput('agentNameSupply','agentListSupply')" onfocus="onAgentInput('agentNameSupply','agentListSupply')" onkeydown="handleAutocompleteKeydown(event,'agentListSupply')" onblur="setTimeout(hideAgentList,150)">
+                  <div class="ac-list" id="agentListSupply"></div>
+                </div>
+                <div id="agentContactPickerSupply"></div>
+                <div id="agentDetailsSupply" style="display:none;">
+                  <div class="field"><label for="agentContactNameSupply">Contact name</label><input type="text" id="agentContactNameSupply" oninput="onAgentDetailInput('Supply')"></div>
+                  <div class="row">
+                    <div class="field"><label for="agentTelephoneSupply">Telephone</label><input type="text" id="agentTelephoneSupply" oninput="onAgentDetailInput('Supply')"></div>
+                    <div class="field"><label for="agentEmailSupply">Email</label><input type="text" id="agentEmailSupply" oninput="onAgentDetailInput('Supply')"></div>
+                  </div>
+                  <div class="field"><label for="agentNotesSupply">Notes</label><textarea id="agentNotesSupply" rows="2" style="width:100%; font-family:inherit; font-size:13px; padding:8px; border:1px solid var(--line); border-radius:6px;" oninput="onAgentDetailInput('Supply')"></textarea></div>
+                  <div class="hint">This is this order's own copy of the agent's details, used on the documents/emails — pick from or edit the agent's saved contacts above, or type a one-off override here just for this order.</div>
+                </div>
+                <div class="hint">Shared with Customer Confirmation. Appears on the Supply and Customer Confirmation emails/PDFs only — never on the Invoice.</div>
+              </fieldset>
+
+              <fieldset>
+                <legend>Formatting options</legend>
+                <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="capitaliseHeadersSupply" onchange="onFormattingOptionChange('capitaliseHeaders','Supply')"> Capitalise section headers</label>
+                <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="removeBoldSupply" onchange="onFormattingOptionChange('removeBold','Supply')"> Remove bold text</label>
+                <label class="opt-inline"><input type="checkbox" id="removeBulletsSupply" onchange="onFormattingOptionChange('removeBullets','Supply')"> Remove bullet points</label>
+              <label class="opt-inline"><input type="checkbox" id="numberedNotesSupply" onchange="onFormattingOptionChange('numberedNotes','Supply')"> Number operational notes &amp; conditions instead of bullets</label>
+                <div class="hint">Changes the preview and copied text together — never just one or the other.</div>
+              </fieldset>
               </div>
-            </fieldset>
+            </details>
 
           </div>
         </div>
@@ -1528,10 +1622,10 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
               <label class="opt-inline"><input type="checkbox" id="attachPdfSupply" onchange="onDraftOptionChange()"> Attach PDF to the draft</label>
             </div>
             <div class="copybar">
-              <button class="btn-amber" id="draftSupplyOutlookBtn" onclick="draftSupplyInOutlook()" title="Creates a real draft in your connected Outlook mailbox">✉️ Draft in Outlook</button>
-              <button class="btn-ghost" onclick="copySupplyRich()">📋 Copy for email</button>
-              <button class="btn-ghost" onclick="openPdfQuotation('supplier', this)" title="Generates and downloads a real PDF (via headless Chrome), saved for later viewing too">📄 Download PDF Supplier Confirmation</button>
-              <button class="btn-ghost" onclick="copyOrderForSpreadsheetBooking(this)" title="Tab-separated row for the management spreadsheet, in red">📊 Copy for spreadsheet</button>
+              <button class="btn-amber" id="draftSupplyOutlookBtn" onclick="draftSupplyInOutlook()" title="Creates a real draft in your connected Outlook mailbox">✉️ Draft<span class="cb-long"> in Outlook</span></button>
+              <button class="btn-ghost" onclick="copySupplyRich()">📋 Copy<span class="cb-long"> for email</span></button>
+              <button class="btn-ghost" onclick="openPdfQuotation('supplier', this)" title="Generates and downloads a real PDF (via headless Chrome), saved for later viewing too">📄 <span class="cb-long">Download </span>PDF<span class="cb-long"> Supplier Confirmation</span></button>
+              <button class="btn-ghost" onclick="copyOrderForSpreadsheetBooking(this)" title="Tab-separated row for the management spreadsheet, in red">📊 <span class="cb-long">Copy for </span>Spreadsheet</button>
               <span class="status-msg" id="supplyCopyStatus">✓ Copied</span>
             </div>
             <div id="profitSummarySupply"></div>
@@ -1552,114 +1646,135 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
           </div>
           <div class="panel-body scroll-col" id="customerFormCol">
 
-            <fieldset>
-              <legend>Order number</legend>
-              <div class="input-with-btn">
-                <div class="field"><label for="orderNumberCustomer">Order number</label><input type="text" id="orderNumberCustomer" placeholder="e.g. RF1746" oninput="syncOrderNumber(this.value)"></div>
-                <button class="btn-ghost btn-sm" onclick="manuallyAssignNextOrderNumber()">Assign next</button>
-              </div>
-              <div class="hint">Shared with Supply Confirmation. Only assign this once a quote actually progresses to an order — leave blank until then. The actual number isn't taken from the counter until the order is saved, so clicking this and not saving costs nothing.</div>
-              <div class="field"><label for="customerPoNumber">Customer PO number <span style="font-weight:400; text-transform:none; color:var(--ink-soft);">(optional)</span></label><input type="text" id="customerPoNumber" placeholder="e.g. PO-4521"></div>
-              <div class="hint">If entered, this is included on the Customer Confirmation PDF and on the Customer Invoice.</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Local Agent <span style="font-weight:400; text-transform:none; color:var(--ink-soft);">(optional)</span></legend>
-              <div class="field autocomplete">
-                <label for="agentNameCustomer">Agent name</label>
-                <input type="text" id="agentNameCustomer" placeholder="Start typing an agent name..." autocomplete="off"
-                  oninput="onAgentInput('agentNameCustomer','agentListCustomer')" onfocus="onAgentInput('agentNameCustomer','agentListCustomer')" onkeydown="handleAutocompleteKeydown(event,'agentListCustomer')" onblur="setTimeout(hideAgentList,150)">
-                <div class="ac-list" id="agentListCustomer"></div>
-              </div>
-              <div id="agentContactPickerCustomer"></div>
-              <div id="agentDetailsCustomer" style="display:none;">
-                <div class="field"><label for="agentContactNameCustomer">Contact name</label><input type="text" id="agentContactNameCustomer" oninput="onAgentDetailInput('Customer')"></div>
-                <div class="row">
-                  <div class="field"><label for="agentTelephoneCustomer">Telephone</label><input type="text" id="agentTelephoneCustomer" oninput="onAgentDetailInput('Customer')"></div>
-                  <div class="field"><label for="agentEmailCustomer">Email</label><input type="text" id="agentEmailCustomer" oninput="onAgentDetailInput('Customer')"></div>
+            <details class="form-sec" data-sec="cust-customer" data-default-open="1" open>
+              <summary><span class="form-sec-title">Customer</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Order number</legend>
+                <div class="input-with-btn">
+                  <div class="field"><label for="orderNumberCustomer">Order number</label><input type="text" id="orderNumberCustomer" placeholder="e.g. RF1746" oninput="syncOrderNumber(this.value)"></div>
+                  <button class="btn-ghost btn-sm" onclick="manuallyAssignNextOrderNumber()">Assign next</button>
                 </div>
-                <div class="field"><label for="agentNotesCustomer">Notes</label><textarea id="agentNotesCustomer" rows="2" style="width:100%; font-family:inherit; font-size:13px; padding:8px; border:1px solid var(--line); border-radius:6px;" oninput="onAgentDetailInput('Customer')"></textarea></div>
-                <div class="hint">This is this order's own copy of the agent's details, used on the documents/emails — pick from or edit the agent's saved contacts above, or type a one-off override here just for this order.</div>
+                <div class="hint">Shared with Supply Confirmation. Only assign this once a quote actually progresses to an order — leave blank until then. The actual number isn't taken from the counter until the order is saved, so clicking this and not saving costs nothing.</div>
+                <div class="field"><label for="customerPoNumber">Customer PO number <span style="font-weight:400; text-transform:none; color:var(--ink-soft);">(optional)</span></label><input type="text" id="customerPoNumber" placeholder="e.g. PO-4521"></div>
+                <div class="hint">If entered, this is included on the Customer Confirmation PDF and on the Customer Invoice.</div>
+              </fieldset>
+
+              <fieldset>
+                <legend>Contacts <span class="entity-tag customer" id="contactEntity-customer">Customer</span></legend>
+                <button class="btn-ghost btn-sm" type="button" onclick="loadContactPicker('customer')">Show available contacts</button>
+                <div class="hint" style="margin-top:6px;">Pick any number of vessel or registered owner contacts to address this to — selecting any updates the salutation below. This also feeds the Invoice, which uses this same salutation.</div>
+                <div id="contactPickerCustomer" style="margin-top:8px;"></div>
+              </fieldset>
               </div>
-              <div class="hint">Shared with Supply Confirmation. Appears on the Supply and Customer Confirmation emails/PDFs only — never on the Invoice.</div>
-            </fieldset>
+            </details>
+            <details class="form-sec" data-sec="cust-prices" data-default-open="1" open>
+              <summary><span class="form-sec-title">Prices</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Products &amp; selling pricing<span class="opt-suffix"></span></legend>
+                <div id="productBlocksCustomer"></div>
+                <div class="hint" style="margin-top:8px;">Quantity and selling price here are the same fields as the Order and Quote pages — changing them here changes them everywhere. To add, remove, or change products or specs, go to the <b>Order</b> page.</div>
+              </fieldset>
 
-            <fieldset>
-              <legend>Contacts <span class="entity-tag customer" id="contactEntity-customer">Customer</span></legend>
-              <button class="btn-ghost btn-sm" type="button" onclick="loadContactPicker('customer')">Show available contacts</button>
-              <div class="hint" style="margin-top:6px;">Pick any number of vessel or registered owner contacts to address this to — selecting any updates the salutation below. This also feeds the Invoice, which uses this same salutation.</div>
-              <div id="contactPickerCustomer" style="margin-top:8px;"></div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Greeting</legend>
-              <div class="field">
-                <label for="custGreeting">Salutation</label>
-                <input type="text" id="custGreeting" oninput="renderCustomer()">
-                <div class="salutation-opts" data-page="customer"></div>
-                <div class="hint">Auto-fills from the registered owner's listed contact when you pick a vessel on the Quote page — edit freely, or use "Show available contacts" above.</div>
+              <fieldset>
+                <legend>Order total</legend>
+                <label class="opt-inline" style="margin-bottom:6px;">
+                  <input type="checkbox" id="showCustomerOrderTotal" onchange="custOrderTotalManuallySet=true; renderCustomer();"> Show estimated total cost at the bottom of the confirmation
+                </label>
+                <div class="hint">Same as the Quote page's order total, using selling prices.</div>
+              </fieldset>
               </div>
-            </fieldset>
+            </details>
+            <details class="form-sec" data-sec="cust-terms" data-default-open="0">
+              <summary><span class="form-sec-title">Terms</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Credit terms</legend>
+                <div class="opt-group" id="custPaymentGroup"></div>
+                <div class="hint">Matches the Quote page's terms by default — stored separately here, so changing one doesn't affect the other.</div>
+              </fieldset>
 
-            <fieldset>
-              <legend>Opening line</legend>
-              <div id="custOpeningGroup"></div>
-            </fieldset>
+              <fieldset>
+                <legend>Operational notes</legend>
+                <div class="opt-group" id="custNotesGroup"></div>
+                <div class="hint">Matches whatever's ticked on the Quote page by default — stored separately here, so changing one doesn't affect the other.</div>
+              </fieldset>
 
-            <fieldset>
-              <legend>Products &amp; selling pricing<span class="opt-suffix"></span></legend>
-              <div id="productBlocksCustomer"></div>
-              <div class="hint" style="margin-top:8px;">Quantity and selling price here are the same fields as the Order and Quote pages — changing them here changes them everywhere. To add, remove, or change products or specs, go to the <b>Order</b> page.</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Credit terms</legend>
-              <div class="opt-group" id="custPaymentGroup"></div>
-              <div class="hint">Matches the Quote page's terms by default — stored separately here, so changing one doesn't affect the other.</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Order total</legend>
-              <label class="opt-inline" style="margin-bottom:6px;">
-                <input type="checkbox" id="showCustomerOrderTotal" onchange="custOrderTotalManuallySet=true; renderCustomer();"> Show estimated total cost at the bottom of the confirmation
-              </label>
-              <div class="hint">Same as the Quote page's order total, using selling prices.</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Sign-off line</legend>
-              <div id="custSignoffGroup"></div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Operational notes</legend>
-              <div class="opt-group" id="custNotesGroup"></div>
-              <div class="hint">Matches whatever's ticked on the Quote page by default — stored separately here, so changing one doesn't affect the other.</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Conditions of sale</legend>
-              <div class="opt-group" id="custConditionsGroup"></div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Formatting options</legend>
-              <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="capitaliseHeadersCustomer" onchange="onFormattingOptionChange('capitaliseHeaders','Customer')"> Capitalise section headers</label>
-              <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="removeBoldCustomer" onchange="onFormattingOptionChange('removeBold','Customer')"> Remove bold text</label>
-              <label class="opt-inline"><input type="checkbox" id="removeBulletsCustomer" onchange="onFormattingOptionChange('removeBullets','Customer')"> Remove bullet points</label>
-            <label class="opt-inline"><input type="checkbox" id="numberedNotesCustomer" onchange="onFormattingOptionChange('numberedNotes','Customer')"> Number operational notes &amp; conditions instead of bullets</label>
-              <div class="hint">Changes the preview and copied text together — never just one or the other.</div>
-            </fieldset>
-
-            <fieldset class="signature-box" id="custSignatureBox">
-              <div class="signature-box-header" onclick="toggleSignatureBox('custSignatureBox')">
-                <span class="signature-box-title">Signature<span class="signature-box-current" id="custSignatureSummary"></span></span>
-                <span class="signature-box-toggle">Change</span>
+              <fieldset>
+                <legend>Conditions of sale</legend>
+                <div class="opt-group" id="custConditionsGroup"></div>
+              </fieldset>
               </div>
-              <div class="signature-box-body">
-              <div id="custSignatureGroup"></div>
+            </details>
+            <details class="form-sec" data-sec="cust-wording" data-default-open="0">
+              <summary><span class="form-sec-title">Wording</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Greeting</legend>
+                <div class="field">
+                  <label for="custGreeting">Salutation</label>
+                  <input type="text" id="custGreeting" oninput="renderCustomer()">
+                  <div class="salutation-opts" data-page="customer"></div>
+                  <div class="hint">Auto-fills from the registered owner's listed contact when you pick a vessel on the Quote page — edit freely, or use "Show available contacts" above.</div>
+                </div>
+              </fieldset>
+
+              <fieldset>
+                <legend>Opening line</legend>
+                <div id="custOpeningGroup"></div>
+              </fieldset>
+
+              <fieldset>
+                <legend>Sign-off line</legend>
+                <div id="custSignoffGroup"></div>
+              </fieldset>
+
+              <fieldset class="signature-box" id="custSignatureBox">
+                <div class="signature-box-header" onclick="toggleSignatureBox('custSignatureBox')">
+                  <span class="signature-box-title">Signature<span class="signature-box-current" id="custSignatureSummary"></span></span>
+                  <span class="signature-box-toggle">Change</span>
+                </div>
+                <div class="signature-box-body">
+                <div id="custSignatureGroup"></div>
+                </div>
+              </fieldset>
               </div>
-            </fieldset>
+            </details>
+            <details class="form-sec" data-sec="cust-more" data-default-open="0">
+              <summary><span class="form-sec-title">More options</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Local Agent <span style="font-weight:400; text-transform:none; color:var(--ink-soft);">(optional)</span></legend>
+                <div class="field autocomplete">
+                  <label for="agentNameCustomer">Agent name</label>
+                  <input type="text" id="agentNameCustomer" placeholder="Start typing an agent name..." autocomplete="off"
+                    oninput="onAgentInput('agentNameCustomer','agentListCustomer')" onfocus="onAgentInput('agentNameCustomer','agentListCustomer')" onkeydown="handleAutocompleteKeydown(event,'agentListCustomer')" onblur="setTimeout(hideAgentList,150)">
+                  <div class="ac-list" id="agentListCustomer"></div>
+                </div>
+                <div id="agentContactPickerCustomer"></div>
+                <div id="agentDetailsCustomer" style="display:none;">
+                  <div class="field"><label for="agentContactNameCustomer">Contact name</label><input type="text" id="agentContactNameCustomer" oninput="onAgentDetailInput('Customer')"></div>
+                  <div class="row">
+                    <div class="field"><label for="agentTelephoneCustomer">Telephone</label><input type="text" id="agentTelephoneCustomer" oninput="onAgentDetailInput('Customer')"></div>
+                    <div class="field"><label for="agentEmailCustomer">Email</label><input type="text" id="agentEmailCustomer" oninput="onAgentDetailInput('Customer')"></div>
+                  </div>
+                  <div class="field"><label for="agentNotesCustomer">Notes</label><textarea id="agentNotesCustomer" rows="2" style="width:100%; font-family:inherit; font-size:13px; padding:8px; border:1px solid var(--line); border-radius:6px;" oninput="onAgentDetailInput('Customer')"></textarea></div>
+                  <div class="hint">This is this order's own copy of the agent's details, used on the documents/emails — pick from or edit the agent's saved contacts above, or type a one-off override here just for this order.</div>
+                </div>
+                <div class="hint">Shared with Supply Confirmation. Appears on the Supply and Customer Confirmation emails/PDFs only — never on the Invoice.</div>
+              </fieldset>
+
+              <fieldset>
+                <legend>Formatting options</legend>
+                <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="capitaliseHeadersCustomer" onchange="onFormattingOptionChange('capitaliseHeaders','Customer')"> Capitalise section headers</label>
+                <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="removeBoldCustomer" onchange="onFormattingOptionChange('removeBold','Customer')"> Remove bold text</label>
+                <label class="opt-inline"><input type="checkbox" id="removeBulletsCustomer" onchange="onFormattingOptionChange('removeBullets','Customer')"> Remove bullet points</label>
+              <label class="opt-inline"><input type="checkbox" id="numberedNotesCustomer" onchange="onFormattingOptionChange('numberedNotes','Customer')"> Number operational notes &amp; conditions instead of bullets</label>
+                <div class="hint">Changes the preview and copied text together — never just one or the other.</div>
+              </fieldset>
+              </div>
+            </details>
 
           </div>
         </div>
@@ -1681,10 +1796,10 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
               <label class="opt-inline"><input type="checkbox" id="attachSpecsCustomer" onchange="onAttachSpecsChange('customer')"> Attach spec sheets</label>
             </div>
             <div class="copybar">
-              <button class="btn-amber" id="draftCustomerOutlookBtn" onclick="draftCustomerInOutlook()" title="Creates a real draft in your connected Outlook mailbox">✉️ Draft in Outlook</button>
-              <button class="btn-ghost" onclick="copyCustomerRich()">📋 Copy for email</button>
-              <button class="btn-ghost" onclick="openPdfQuotation('customer', this)" title="Generates and downloads a real PDF (via headless Chrome), saved for later viewing too">📄 Download PDF Order Confirmation</button>
-              <button class="btn-ghost" onclick="copyOrderForSpreadsheetBooking(this)" title="Tab-separated row for the management spreadsheet, in red">📊 Copy for spreadsheet</button>
+              <button class="btn-amber" id="draftCustomerOutlookBtn" onclick="draftCustomerInOutlook()" title="Creates a real draft in your connected Outlook mailbox">✉️ Draft<span class="cb-long"> in Outlook</span></button>
+              <button class="btn-ghost" onclick="copyCustomerRich()">📋 Copy<span class="cb-long"> for email</span></button>
+              <button class="btn-ghost" onclick="openPdfQuotation('customer', this)" title="Generates and downloads a real PDF (via headless Chrome), saved for later viewing too">📄 <span class="cb-long">Download </span>PDF<span class="cb-long"> Order Confirmation</span></button>
+              <button class="btn-ghost" onclick="copyOrderForSpreadsheetBooking(this)" title="Tab-separated row for the management spreadsheet, in red">📊 <span class="cb-long">Copy for </span>Spreadsheet</button>
               <span class="status-msg" id="customerCopyStatus">✓ Copied</span>
             </div>
             <div id="profitSummaryCustomer"></div>
@@ -1705,140 +1820,161 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
           </div>
           <div class="panel-body scroll-col" id="invoiceFormCol">
 
-            <fieldset>
-              <legend>Order number</legend>
-              <div class="input-with-btn">
-                <div class="field"><label for="orderNumberInvoice">Order number</label><input type="text" id="orderNumberInvoice" placeholder="e.g. RF1746" oninput="syncOrderNumber(this.value)"></div>
-                <button class="btn-ghost btn-sm" onclick="manuallyAssignNextOrderNumber()">Assign next</button>
-              </div>
-              <div class="hint">Shared with Supply and Customer Confirmation.</div>
-            </fieldset>
+            <details class="form-sec" data-sec="inv-invoice" data-default-open="1" open>
+              <summary><span class="form-sec-title">Invoice</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Order number</legend>
+                <div class="input-with-btn">
+                  <div class="field"><label for="orderNumberInvoice">Order number</label><input type="text" id="orderNumberInvoice" placeholder="e.g. RF1746" oninput="syncOrderNumber(this.value)"></div>
+                  <button class="btn-ghost btn-sm" onclick="manuallyAssignNextOrderNumber()">Assign next</button>
+                </div>
+                <div class="hint">Shared with Supply and Customer Confirmation.</div>
+              </fieldset>
 
-            <fieldset>
-              <legend>Invoice type</legend>
-              <div id="invoiceTypeGroup"></div>
-              <div class="hint">Invoice and Proforma Invoice are addressed to the customer at full selling price. Commission Invoice is addressed to the <b>supplier</b>, with unit prices calculated as the margin (selling price minus purchase price) on each product. Interest Invoice charges late payment interest on the original invoice.</div>
-            </fieldset>
+              <fieldset>
+                <legend>Invoice type</legend>
+                <div id="invoiceTypeGroup"></div>
+                <div class="hint">Invoice and Proforma Invoice are addressed to the customer at full selling price. Commission Invoice is addressed to the <b>supplier</b>, with unit prices calculated as the margin (selling price minus purchase price) on each product. Interest Invoice charges late payment interest on the original invoice.</div>
+              </fieldset>
 
-            <fieldset id="interestInvoiceFieldset" style="display:none;">
-              <legend>Interest invoice</legend>
-              <div class="field">
-                <label for="interestInvoiceSelect">Interest invoice</label>
-                <select id="interestInvoiceSelect" onchange="onInterestInvoiceSelect()"></select>
-              </div>
-              <div class="row">
-                <div class="field"><label for="interestDays">Days of interest</label><input type="text" inputmode="numeric" id="interestDays" oninput="this.value=this.value.replace(/[^0-9]/g,''); onInterestFieldChange()"></div>
-                <div class="field"><label for="interestOutstanding">Amount outstanding</label><input type="text" inputmode="decimal" id="interestOutstanding" oninput="sanitizeDecimal(this); onInterestFieldChange()"></div>
-              </div>
-              <label class="opt-inline"><input type="checkbox" id="interestAdminFee" onchange="onInterestFieldChange(true)"> Include 5% administration fee</label>
-              <div class="hint" id="interestInvoiceHint" style="margin-top:6px;"></div>
-              <div class="hint">2.8% per 30-day period, pro rata. Leave days blank to charge from the original due date to today, and the amount blank to charge on the full original invoice total (fill it in if part has been paid).</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Contacts <span class="entity-tag customer" id="contactEntity-invoice">Customer</span></legend>
-              <button class="btn-ghost btn-sm" type="button" onclick="loadContactPicker('invoice')">Show available contacts</button>
-              <div class="hint" style="margin-top:6px;" id="invContactsHint"></div>
-              <div id="contactPickerInvoice" style="margin-top:8px;"></div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Greeting</legend>
-              <div class="field">
-                <label for="invGreeting">Salutation</label>
-                <input type="text" id="invGreeting" oninput="onInvGreetingInput()">
-                <div class="salutation-opts" data-page="invoice"></div>
-              </div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Final delivery<span class="opt-suffix"></span></legend>
-              <div class="field">
-                <label for="finalETA">Final date of delivery</label>
-                <input type="date" id="finalETA" oninput="renderInvoicePreviewOnly()">
-                <div class="hint">Saved separately from the originally ordered ETA — the actual delivery date, once known.</div>
-              </div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Final quantities<span class="opt-suffix"></span></legend>
-              <div id="productBlocksInvoice"></div>
-              <div class="hint" style="margin-top:8px;">Final quantities are saved separately from the ordered quantity on the Order page, so the invoice can reflect the actual delivered amount (e.g. temperature-corrected vs ambient). Leave blank to invoice at the originally ordered quantity.</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Tax status</legend>
-              <label class="opt-inline" style="margin-bottom:6px;">
-                <input type="checkbox" id="includeTaxStatusInvoice" checked onchange="render()"> Include tax status
-              </label>
-              <div id="taxStatusInvoiceFallback" style="display:none;">
+              <fieldset id="interestInvoiceFieldset" style="display:none;">
+                <legend>Interest invoice</legend>
                 <div class="field">
-                  <label for="taxStatusInvoice">Tax status</label>
-                  <select id="taxStatusInvoice" onchange="onTaxStatusInvoiceChange()">
-                    <option value="">— None —</option>
-                    <option value="Duty and VAT Free">Duty and VAT Free</option>
-                    <option value="Duty and VAT Paid">Duty and VAT Paid</option>
-                    <option value="Duty Free">Duty Free</option>
-                    <option value="Duty Free and VAT Paid">Duty Free and VAT Paid</option>
-                    <option value="Duty Paid and VAT Free">Duty Paid and VAT Free</option>
-                    <option value="Export Duty Free">Export Duty Free</option>
-                    <option value="Plaisance">Plaisance</option>
-                    <option value="Tax Free">Tax Free</option>
-                    <option value="VAT Free">VAT Free</option>
-                    <option value="VAT Included">VAT Included</option>
-                  </select>
-                  <div class="hint">Nothing's been set on the Quote page yet, so it can be chosen here instead — same value either way, and setting it here also fills it in back on the Quote page.</div>
+                  <label for="interestInvoiceSelect">Interest invoice</label>
+                  <select id="interestInvoiceSelect" onchange="onInterestInvoiceSelect()"></select>
                 </div>
-              </div>
-              <div class="hint">Shown as a note under the pricing on the invoice when a tax status has been set (from here or from the Quote page) and this box is ticked.</div>
-            </fieldset>
-
-            <fieldset>
-              <legend>Purchase side adjustment</legend>
-              <div class="row">
-                <div class="field"><label>Amount (+/-)</label><input type="text" inputmode="decimal" id="costAdjustmentAmount" placeholder="e.g. -125.50" oninput="sanitizeSignedDecimal(this); renderInvoicePreviewOnly()"></div>
-                <div class="field"><label>Currency</label>
-                  <select id="costAdjustmentCurrency" onchange="renderInvoicePreviewOnly()">
-                    <option>USD</option><option>EUR</option><option>GBP</option>
-                  </select>
+                <div class="row">
+                  <div class="field"><label for="interestDays">Days of interest</label><input type="text" inputmode="numeric" id="interestDays" oninput="this.value=this.value.replace(/[^0-9]/g,''); onInterestFieldChange()"></div>
+                  <div class="field"><label for="interestOutstanding">Amount outstanding</label><input type="text" inputmode="decimal" id="interestOutstanding" oninput="sanitizeDecimal(this); onInterestFieldChange()"></div>
                 </div>
-              </div>
-              <div class="field"><label>Description</label><input type="text" id="costAdjustmentDescription" placeholder="e.g. Supplier invoice reconciliation" oninput="renderInvoicePreviewOnly()"></div>
-              <div class="hint">A positive or negative amount to balance the purchase side against the supplier's actual invoice total — for internal cost/profit tracking only, never shown on the customer Invoice, Proforma, or Commission Invoice.</div>
-            </fieldset>
+                <label class="opt-inline"><input type="checkbox" id="interestAdminFee" onchange="onInterestFieldChange(true)"> Include 5% administration fee</label>
+                <div class="hint" id="interestInvoiceHint" style="margin-top:6px;"></div>
+                <div class="hint">2.8% per 30-day period, pro rata. Leave days blank to charge from the original due date to today, and the amount blank to charge on the full original invoice total (fill it in if part has been paid).</div>
+              </fieldset>
 
-            <fieldset>
-              <legend id="supplierInvoiceLegend">Supplier's invoice</legend>
-              <div class="field"><label for="supplierInvoiceNumber">Supplier's invoice number</label><input type="text" id="supplierInvoiceNumber" placeholder="e.g. the number on their invoice to us" oninput="render()"></div>
-              <div class="hint">Their reference on the invoice they've sent us for this delivery — separate from our own invoice number, for tracking purposes only.</div>
-              <div class="field" style="margin-top:10px;">
-                <label>Supplier's invoice copy</label>
-                <div id="supplierInvoiceFileSection"><div class="hint">Loading...</div></div>
+              <fieldset>
+                <legend>Contacts <span class="entity-tag customer" id="contactEntity-invoice">Customer</span></legend>
+                <button class="btn-ghost btn-sm" type="button" onclick="loadContactPicker('invoice')">Show available contacts</button>
+                <div class="hint" style="margin-top:6px;" id="invContactsHint"></div>
+                <div id="contactPickerInvoice" style="margin-top:8px;"></div>
+              </fieldset>
               </div>
-              <div class="field" style="margin-top:10px;">
-                <label>Bunker delivery note (BDN)</label>
-                <div id="bdnFileSection"><div class="hint">Loading...</div></div>
-              </div>
-            </fieldset>
+            </details>
+            <details class="form-sec" data-sec="inv-delivery" data-default-open="1" open>
+              <summary><span class="form-sec-title">Delivery & tax</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Final delivery<span class="opt-suffix"></span></legend>
+                <div class="field">
+                  <label for="finalETA">Final date of delivery</label>
+                  <input type="date" id="finalETA" oninput="renderInvoicePreviewOnly()">
+                  <div class="hint">Saved separately from the originally ordered ETA — the actual delivery date, once known.</div>
+                </div>
+              </fieldset>
 
-            <fieldset>
-              <legend>Formatting options</legend>
-              <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="capitaliseHeadersInvoice" onchange="onFormattingOptionChange('capitaliseHeaders','Invoice')"> Capitalise section headers</label>
-              <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="removeBoldInvoice" onchange="onFormattingOptionChange('removeBold','Invoice')"> Remove bold text</label>
-              <label class="opt-inline"><input type="checkbox" id="removeBulletsInvoice" onchange="onFormattingOptionChange('removeBullets','Invoice')"> Remove bullet points</label>
-            <label class="opt-inline"><input type="checkbox" id="numberedNotesInvoice" onchange="onFormattingOptionChange('numberedNotes','Invoice')"> Number operational notes &amp; conditions instead of bullets</label>
-              <div class="hint">Changes the preview and copied text together — never just one or the other. Applies to the email preview only, not the PDF.</div>
-            </fieldset>
+              <fieldset>
+                <legend>Final quantities<span class="opt-suffix"></span></legend>
+                <div id="productBlocksInvoice"></div>
+                <div class="hint" style="margin-top:8px;">Final quantities are saved separately from the ordered quantity on the Order page, so the invoice can reflect the actual delivered amount (e.g. temperature-corrected vs ambient). Leave blank to invoice at the originally ordered quantity.</div>
+              </fieldset>
 
-            <fieldset class="signature-box" id="invoiceSignatureBox">
-              <div class="signature-box-header" onclick="toggleSignatureBox('invoiceSignatureBox')">
-                <span class="signature-box-title">Signature<span class="signature-box-current" id="invoiceSignatureSummary"></span></span>
-                <span class="signature-box-toggle">Change</span>
+              <fieldset>
+                <legend>Tax status</legend>
+                <label class="opt-inline" style="margin-bottom:6px;">
+                  <input type="checkbox" id="includeTaxStatusInvoice" checked onchange="render()"> Include tax status
+                </label>
+                <div id="taxStatusInvoiceFallback" style="display:none;">
+                  <div class="field">
+                    <label for="taxStatusInvoice">Tax status</label>
+                    <select id="taxStatusInvoice" onchange="onTaxStatusInvoiceChange()">
+                      <option value="">— None —</option>
+                      <option value="Duty and VAT Free">Duty and VAT Free</option>
+                      <option value="Duty and VAT Paid">Duty and VAT Paid</option>
+                      <option value="Duty Free">Duty Free</option>
+                      <option value="Duty Free and VAT Paid">Duty Free and VAT Paid</option>
+                      <option value="Duty Paid and VAT Free">Duty Paid and VAT Free</option>
+                      <option value="Export Duty Free">Export Duty Free</option>
+                      <option value="Plaisance">Plaisance</option>
+                      <option value="Tax Free">Tax Free</option>
+                      <option value="VAT Free">VAT Free</option>
+                      <option value="VAT Included">VAT Included</option>
+                    </select>
+                    <div class="hint">Nothing's been set on the Quote page yet, so it can be chosen here instead — same value either way, and setting it here also fills it in back on the Quote page.</div>
+                  </div>
+                </div>
+                <div class="hint">Shown as a note under the pricing on the invoice when a tax status has been set (from here or from the Quote page) and this box is ticked.</div>
+              </fieldset>
               </div>
-              <div class="signature-box-body">
-              <div id="invoiceSignatureGroup"></div>
+            </details>
+            <details class="form-sec" data-sec="inv-costs" data-default-open="1" open>
+              <summary><span class="form-sec-title">Purchase side</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Purchase side adjustment</legend>
+                <div class="row">
+                  <div class="field"><label>Amount (+/-)</label><input type="text" inputmode="decimal" id="costAdjustmentAmount" placeholder="e.g. -125.50" oninput="sanitizeSignedDecimal(this); renderInvoicePreviewOnly()"></div>
+                  <div class="field"><label>Currency</label>
+                    <select id="costAdjustmentCurrency" onchange="renderInvoicePreviewOnly()">
+                      <option>USD</option><option>EUR</option><option>GBP</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="field"><label>Description</label><input type="text" id="costAdjustmentDescription" placeholder="e.g. Supplier invoice reconciliation" oninput="renderInvoicePreviewOnly()"></div>
+                <div class="hint">A positive or negative amount to balance the purchase side against the supplier's actual invoice total — for internal cost/profit tracking only, never shown on the customer Invoice, Proforma, or Commission Invoice.</div>
+              </fieldset>
+
+              <fieldset>
+                <legend id="supplierInvoiceLegend">Supplier's invoice</legend>
+                <div class="field"><label for="supplierInvoiceNumber">Supplier's invoice number</label><input type="text" id="supplierInvoiceNumber" placeholder="e.g. the number on their invoice to us" oninput="render()"></div>
+                <div class="hint">Their reference on the invoice they've sent us for this delivery — separate from our own invoice number, for tracking purposes only.</div>
+                <div class="field" style="margin-top:10px;">
+                  <label>Supplier's invoice copy</label>
+                  <div id="supplierInvoiceFileSection"><div class="hint">Loading...</div></div>
+                </div>
+                <div class="field" style="margin-top:10px;">
+                  <label>Bunker delivery note (BDN)</label>
+                  <div id="bdnFileSection"><div class="hint">Loading...</div></div>
+                </div>
+              </fieldset>
               </div>
-            </fieldset>
+            </details>
+            <details class="form-sec" data-sec="inv-wording" data-default-open="0">
+              <summary><span class="form-sec-title">Wording</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Greeting</legend>
+                <div class="field">
+                  <label for="invGreeting">Salutation</label>
+                  <input type="text" id="invGreeting" oninput="onInvGreetingInput()">
+                  <div class="salutation-opts" data-page="invoice"></div>
+                </div>
+              </fieldset>
+
+              <fieldset class="signature-box" id="invoiceSignatureBox">
+                <div class="signature-box-header" onclick="toggleSignatureBox('invoiceSignatureBox')">
+                  <span class="signature-box-title">Signature<span class="signature-box-current" id="invoiceSignatureSummary"></span></span>
+                  <span class="signature-box-toggle">Change</span>
+                </div>
+                <div class="signature-box-body">
+                <div id="invoiceSignatureGroup"></div>
+                </div>
+              </fieldset>
+              </div>
+            </details>
+            <details class="form-sec" data-sec="inv-more" data-default-open="0">
+              <summary><span class="form-sec-title">More options</span><span class="form-sec-sum"></span></summary>
+              <div class="form-sec-body">
+              <fieldset>
+                <legend>Formatting options</legend>
+                <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="capitaliseHeadersInvoice" onchange="onFormattingOptionChange('capitaliseHeaders','Invoice')"> Capitalise section headers</label>
+                <label class="opt-inline" style="margin-bottom:6px;"><input type="checkbox" id="removeBoldInvoice" onchange="onFormattingOptionChange('removeBold','Invoice')"> Remove bold text</label>
+                <label class="opt-inline"><input type="checkbox" id="removeBulletsInvoice" onchange="onFormattingOptionChange('removeBullets','Invoice')"> Remove bullet points</label>
+              <label class="opt-inline"><input type="checkbox" id="numberedNotesInvoice" onchange="onFormattingOptionChange('numberedNotes','Invoice')"> Number operational notes &amp; conditions instead of bullets</label>
+                <div class="hint">Changes the preview and copied text together — never just one or the other. Applies to the email preview only, not the PDF.</div>
+              </fieldset>
+              </div>
+            </details>
 
           </div>
         </div>
@@ -1860,10 +1996,10 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
               <span class="hint" style="margin:0;">The PDF is always attached to invoice drafts.</span>
             </div>
             <div class="copybar">
-              <button class="btn-amber" id="draftInvoiceOutlookBtn" onclick="draftInvoiceInOutlook()" title="Creates a real draft in your connected Outlook mailbox, with the invoice PDF attached">✉️ Draft in Outlook</button>
-              <button class="btn-ghost" onclick="copyInvoiceEmailRich()">📋 Copy for email</button>
-              <button class="btn-ghost" onclick="openInvoicePdf(this)" id="invoicePdfButton" title="Generates and downloads a real PDF (via headless Chrome), saved for later viewing too">📄 Download PDF</button>
-              <button class="btn-ghost" onclick="copyOrderForSpreadsheetInvoiced(this)" title="Tab-separated row for the management spreadsheet, in blue">📊 Copy for spreadsheet</button>
+              <button class="btn-amber" id="draftInvoiceOutlookBtn" onclick="draftInvoiceInOutlook()" title="Creates a real draft in your connected Outlook mailbox, with the invoice PDF attached">✉️ Draft<span class="cb-long"> in Outlook</span></button>
+              <button class="btn-ghost" onclick="copyInvoiceEmailRich()">📋 Copy<span class="cb-long"> for email</span></button>
+              <button class="btn-ghost" onclick="openInvoicePdf(this)" id="invoicePdfButton" title="Generates and downloads a real PDF (via headless Chrome), saved for later viewing too">📄 <span class="cb-long">Download </span>PDF</button>
+              <button class="btn-ghost" onclick="copyOrderForSpreadsheetInvoiced(this)" title="Tab-separated row for the management spreadsheet, in blue">📊 <span class="cb-long">Copy for </span>Spreadsheet</button>
               <span class="status-msg" id="invoiceCopyStatus">✓ Copied</span>
             </div>
             <div id="profitSummaryInvoice"></div>
@@ -2702,9 +2838,9 @@ function buildDraftSubject(word, dropFuelIfNoFuel){
 function flashDraftSaved(btnId){
   const btn = document.getElementById(btnId);
   if(!btn) return;
-  const original = btn.textContent;
+  const original = btn.innerHTML;
   btn.textContent = '✓ Draft saved';
-  setTimeout(()=>{ if(document.getElementById(btnId)) document.getElementById(btnId).textContent = original; }, 1800);
+  setTimeout(()=>{ if(document.getElementById(btnId)) document.getElementById(btnId).innerHTML = original; }, 1800);
 }
 // Shared engine behind all 5 "Draft in Outlook" buttons. Whether the draft
 // opens in a new tab afterward (to review and hit Send) or is left quietly
@@ -2826,14 +2962,14 @@ async function draftInOutlookGeneric(opts){
     return;
   }
   const btn = document.getElementById(opts.btnId);
-  const originalLabel = btn ? btn.textContent : '';
+  const originalLabel = btn ? btn.innerHTML : '';
   if(btn){ btn.disabled = true; btn.textContent = 'Saving...'; }
   try{
     await refreshOrderFromRecords(); // latest vessel/contact details into the email and its PDF
     // Saved before drafting, so a PDF made for the draft is stored against
     // this order and any order number waiting to be assigned is the real one.
     await saveOrderForEmailAction();
-    if(opts.beforeOutput && !(await opts.beforeOutput())){ if(btn){ btn.disabled = false; btn.textContent = originalLabel; } return; }
+    if(opts.beforeOutput && !(await opts.beforeOutput())){ if(btn){ btn.disabled = false; btn.innerHTML = originalLabel; } return; }
     if(btn){ btn.disabled = true; btn.textContent = 'Drafting...'; }
     const token = await getGraphToken();
     const { toEmails, ccEmails: pickedCcEmails } = await resolveSelectedContactEmails(opts.page);
@@ -2843,7 +2979,7 @@ async function draftInOutlookGeneric(opts){
         ? 'None of the selected "To" contacts have an email on file, so the draft will open with no recipient filled in — you\'ll need to add one yourself in Outlook.\n\nContinue anyway?'
         : 'No recipient has been picked, so the draft will open with no one in the To field — you\'ll need to add someone yourself in Outlook.\n\nContinue anyway?';
       const proceed = confirm(msg);
-      if(!proceed){ if(btn){ btn.disabled=false; btn.textContent = originalLabel; } return; }
+      if(!proceed){ if(btn){ btn.disabled=false; btn.innerHTML = originalLabel; } return; }
     }
 
     // PDF attachment — either the page's own checkbox, or always-on for
@@ -2867,7 +3003,7 @@ async function draftInOutlookGeneric(opts){
       }catch(e){
         console.error('TS: PDF attachment generation failed', e);
         const proceed = confirm('Could not generate the PDF to attach (' + (e && e.message ? e.message : 'unknown error') + ').\n\nCreate the draft anyway, without the attachment?');
-        if(!proceed){ if(btn){ btn.disabled=false; btn.textContent = originalLabel; } return; }
+        if(!proceed){ if(btn){ btn.disabled=false; btn.innerHTML = originalLabel; } return; }
       }
       if(btn) btn.textContent = 'Drafting...';
     }
@@ -2923,7 +3059,7 @@ async function draftInOutlookGeneric(opts){
           }catch(e){
             console.error('TS: spec sheet attachment failed for', b.id, e);
             const proceed = confirm(`Could not attach a spec sheet for ${productBlockPrettyName(b) || 'a product'} (${e && e.message ? e.message : 'unknown error'}).\n\nCreate the draft anyway, without that attachment?`);
-            if(!proceed){ if(btn){ btn.disabled=false; btn.textContent = originalLabel; } return; }
+            if(!proceed){ if(btn){ btn.disabled=false; btn.innerHTML = originalLabel; } return; }
           }
         }
       }
@@ -2976,7 +3112,7 @@ async function draftInOutlookGeneric(opts){
     // backgrounded tab enough that the finally block below would otherwise
     // sit queued indefinitely, leaving the button visibly stuck saying
     // "Drafting..." even though the draft itself was created successfully.
-    if(btn){ btn.disabled = false; btn.textContent = originalLabel; }
+    if(btn){ btn.disabled = false; btn.innerHTML = originalLabel; }
     if(!openCb || openCb.checked){
       if(created.webLink) window.open(created.webLink, '_blank');
       else alert('Draft was created in Outlook, but no direct link came back — check your Drafts folder.');
@@ -2988,7 +3124,7 @@ async function draftInOutlookGeneric(opts){
     console.error('TS: draftInOutlookGeneric failed', e);
     alert('Could not create the Outlook draft: ' + (e && e.message ? e.message : 'unknown error'));
   }finally{
-    if(btn){ btn.disabled = false; btn.textContent = originalLabel; }
+    if(btn){ btn.disabled = false; btn.innerHTML = originalLabel; }
   }
 }
 function draftEnquireInOutlook(){
@@ -3462,6 +3598,7 @@ function jumpToMissingField(context, index){
   setTimeout(()=>{
     const el = document.querySelector(w.selector);
     if(el){
+      openFormSectionsAround(el);
       if(typeof el.scrollIntoView === 'function') el.scrollIntoView({block:'center', behavior:'smooth'});
       el.focus();
     }
@@ -3715,6 +3852,7 @@ document.addEventListener('visibilitychange', () => { if(!document.hidden) check
 
 /* ===================== INIT ===================== */
 async function init(){
+  try{ initFormSections(); }catch(e){ console.warn('TS: form sections', e); }
   // Fetched first, before the signature radio groups are built below, so
   // the per-person default (see USER_SIGNATURE_DEFAULTS) is already correct
   // on first render - loadFormattingPrefs() then overrides this afterward
@@ -10383,9 +10521,9 @@ async function copyOrderRowForSpreadsheet(includeInvoiceFields, color, btnEl){
       await navigator.clipboard.writeText(plainText);
     }
     if(btnEl){
-      const original = btnEl.textContent;
+      const original = btnEl.innerHTML;
       btnEl.textContent = '\u2713 Copied';
-      setTimeout(() => { btnEl.textContent = original; }, 1800);
+      setTimeout(() => { btnEl.innerHTML = original; }, 1800);
     }
   }catch(e){
     console.error('TS: copyOrderRowForSpreadsheet failed', e);
@@ -11181,7 +11319,7 @@ async function openInvoicePdf(btnEl){
   if(!validateFinalQuantitiesForInvoice()) return;
   if(getInvoiceType()==='invoice' && confirmProgressStatus('invoice')) markStatus('invoiced');
   const btn = btnEl || null;
-  const originalLabel = btn ? btn.textContent : '';
+  const originalLabel = btn ? btn.innerHTML : '';
   if(btn){ btn.disabled = true; btn.textContent = 'Generating PDF...'; }
   try{
     await refreshOrderFromRecords(); // latest vessel/contact details into this invoice
@@ -11196,7 +11334,7 @@ async function openInvoicePdf(btnEl){
     console.error('TS: openInvoicePdf failed', e);
     alert('Could not generate the PDF: ' + (e && e.message ? e.message : 'unknown error'));
   }finally{
-    if(btn){ btn.disabled = false; btn.textContent = originalLabel; }
+    if(btn){ btn.disabled = false; btn.innerHTML = originalLabel; }
   }
 }
 // A simple on-screen recap — the Invoice page's real output is the PDF, not a
@@ -11742,7 +11880,7 @@ async function openPdfQuotation(docType, btnEl){
   if(docType==='supplier') markSupplierConfirmedForCurrentView();
   if(docType==='customer') await confirmCustomerAndAssignOrderNumber();
   const btn = btnEl || null;
-  const originalLabel = btn ? btn.textContent : '';
+  const originalLabel = btn ? btn.innerHTML : '';
   if(btn){ btn.disabled = true; btn.textContent = 'Generating PDF...'; }
   try{
     await refreshOrderFromRecords(); // latest vessel/contact details into this document
@@ -11755,7 +11893,7 @@ async function openPdfQuotation(docType, btnEl){
     console.error('TS: openPdfQuotation failed', e);
     alert('Could not generate the PDF: ' + (e && e.message ? e.message : 'unknown error'));
   }finally{
-    if(btn){ btn.disabled = false; btn.textContent = originalLabel; }
+    if(btn){ btn.disabled = false; btn.innerHTML = originalLabel; }
   }
 }
 
@@ -12148,6 +12286,167 @@ async function pickManualStatus(status){
   closeStatusPickerOnce();
   if(status === 'Cancelled' && !wasCancelled) showCancelReasonModal();
 }
+/* ============ FOLDING FORM SECTIONS (U4 + W8, 19 Dec 2026) ============
+   Each deal page's form is grouped into a few sections that open and close
+   (e.g. Customer, Prices, Terms, Wording, More options). A closed section
+   shows a one-line summary of what's set in it. Rarely used options (the
+   reminder, the local agent, formatting, vessel specifics and the buyer
+   override) live under More options or a small fold of their own. Which
+   sections are open is remembered on this device. A jump to a missing
+   field opens whatever section it's in. */
+const FORM_SEC_KEY = 'ts-form-sections';
+let formSecState = {};
+try{ formSecState = JSON.parse(localStorage.getItem(FORM_SEC_KEY) || '{}') || {}; }catch(e){ formSecState = {}; }
+function initFormSections(){
+  document.querySelectorAll('details.form-sec').forEach(d => {
+    const key = d.dataset.sec;
+    if(key in formSecState) d.open = !!formSecState[key];
+    d.addEventListener('toggle', () => {
+      formSecState[key] = d.open;
+      try{ localStorage.setItem(FORM_SEC_KEY, JSON.stringify(formSecState)); }catch(e){ /* fine */ }
+      updateFormSecAllButtons();
+      if(typeof updatePanelHeightLock === 'function') updatePanelHeightLock();
+    });
+  });
+  // "Open all / Close all" beside each form's heading
+  document.querySelectorAll('.order-page').forEach(page => {
+    const col = page.querySelector('.form-sec');
+    if(!col) return;
+    const head = page.querySelector('.layout > .panel > .panel-head');
+    if(!head || head.querySelector('.form-sec-all')) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn-ghost btn-sm form-sec-all';
+    b.onclick = () => toggleAllFormSections(page);
+    const clear = head.querySelector('button');
+    head.insertBefore(b, clear || null);
+    if(clear) clear.style.marginLeft = '6px';
+  });
+  updateFormSecAllButtons();
+  document.addEventListener('input', e => { if(e.target.closest && e.target.closest('.form-sec')) scheduleFormSectionSummaries(); }, true);
+  document.addEventListener('change', e => { if(e.target.closest && e.target.closest('.form-sec')) scheduleFormSectionSummaries(); }, true);
+  updateFormSectionSummaries();
+}
+function toggleAllFormSections(page){
+  const secs = [...page.querySelectorAll('details.form-sec')];
+  const openAll = secs.some(d => !d.open);
+  secs.forEach(d => { d.open = openAll; });
+}
+function updateFormSecAllButtons(){
+  document.querySelectorAll('.form-sec-all').forEach(b => {
+    const page = b.closest('.order-page');
+    const anyClosed = [...page.querySelectorAll('details.form-sec')].some(d => !d.open);
+    b.textContent = anyClosed ? 'Open all' : 'Close all';
+  });
+}
+function openFormSectionsAround(el){
+  let d = el && el.closest ? el.closest('details') : null;
+  while(d){
+    if(!d.open){
+      d.open = true;
+      if(d.classList.contains('form-sec')){ d.classList.add('flash'); setTimeout(() => d.classList.remove('flash'), 1200); }
+    }
+    d = d.parentElement ? d.parentElement.closest('details') : null;
+  }
+}
+let formSecSummaryTimer = null;
+function scheduleFormSectionSummaries(){
+  clearTimeout(formSecSummaryTimer);
+  formSecSummaryTimer = setTimeout(updateFormSectionSummaries, 120);
+}
+function formSecClip(t, n){
+  t = String(t || '').replace(/\s+/g, ' ').trim();
+  return t.length > n ? t.slice(0, n - 1).trimEnd() + '\u2026' : t;
+}
+function formSecLegend(fs){
+  const lg = fs.querySelector(':scope > legend');
+  if(!lg) return '';
+  const c = lg.cloneNode(true);
+  c.querySelectorAll('span').forEach(x => x.remove());
+  return c.textContent.replace(/\s+/g, ' ').trim();
+}
+function formSecIsShown(el){ return el && el.style.display !== 'none' && !el.hidden; }
+function formSecTexts(fs){
+  return [...fs.querySelectorAll('input[type=text], input[type=number], input[type=date], input[type=datetime-local], input:not([type]), textarea')]
+    .filter(x => formSecIsShown(x) && !x.closest('[style*="display:none"]') && String(x.value || '').trim())
+    .map(x => x.type === 'date' ? fmtDashboardDate(x.value) : x.value);
+}
+function formSecCount(fs){ return fs.querySelectorAll('input[type=checkbox]:checked').length; }
+function formSecRadioText(fs){
+  const r = fs.querySelector('input[type=radio]:checked');
+  if(!r) return '';
+  const lab = r.closest('label');
+  let t = lab ? lab.textContent : '';
+  const custom = lab && lab.querySelector('input[type=text], input[type=number]');
+  if(custom && custom.value) t = t + ' ' + custom.value;
+  return t.replace(/\s+/g, ' ').trim();
+}
+// One short phrase for a fieldset, or '' when there's nothing worth saying.
+function formSecPart(fs){
+  if(!formSecIsShown(fs)) return '';
+  if(fs.classList.contains('signature-box')){
+    const cur = fs.querySelector('.signature-box-current');
+    const t = cur ? cur.textContent.replace(/^[\s:\u2014-]+/, '').trim() : '';
+    return t ? 'Signature: ' + formSecClip(t, 28) : '';
+  }
+  const lg = formSecLegend(fs);
+  const n = formSecCount(fs);
+  const texts = formSecTexts(fs);
+  switch(lg){
+    case 'Greeting': return texts[0] ? '\u201c' + formSecClip(texts[0], 30) + '\u201d' : '';
+    case 'Opening line': case 'Sign-off line': return '';
+    case 'Payment terms': case 'Credit terms': { const t = formSecRadioText(fs); return t ? formSecClip(t, 46) : 'No ' + lg.toLowerCase(); }
+    case 'Validity': return texts[0] ? 'Valid ' + texts[0] + ' min' : '';
+    case 'Operational notes': { const c = n + [...fs.querySelectorAll('textarea, input[type=text]')].filter(x => x.value.trim()).length; return c ? c + (c === 1 ? ' note' : ' notes') : 'No notes'; }
+    case 'Conditions of sale': return n ? n + (n === 1 ? ' condition' : ' conditions') : 'No conditions';
+    case 'Formatting options': return n ? n + (n === 1 ? ' formatting change' : ' formatting changes') : '';
+    case 'Schedule reminder': { const on = fs.querySelector('#reminderEnabled'); return on && on.checked ? 'Reminder set' + (texts[0] ? ' for ' + formSecClip(texts[0].replace('T', ' '), 18) : '') : ''; }
+    case 'Local Agent (optional)': return texts[0] ? 'Agent: ' + formSecClip(texts[0], 28) : '';
+    case 'Additional questions': return n ? n + (n === 1 ? ' question' : ' questions') : 'No extra questions';
+    case 'Order total': return n ? 'Total shown' : 'Total not shown';
+    case 'Invoice type': { const t = formSecRadioText(fs); return t ? formSecClip(t, 30) : ''; }
+    case 'Tax status': { const t = formSecRadioText(fs); return t ? formSecClip(t, 30) : ''; }
+    default: return texts.length ? formSecClip(texts.slice(0, 2).join(', '), 40) : '';
+  }
+}
+// Whole-section summaries where a field-by-field one wouldn't read well.
+function formSecSectionSummary(sec){
+  const kind = sec.split('-')[1];
+  if(kind === 'prices'){
+    const n = (productBlocks || []).length;
+    if(!n) return 'No products yet';
+    const t = computeOrderSaveTotals();
+    const side = sec === 'sup-prices' ? [t.purchaseTotal, t.purchaseCurrency, 'purchase'] : [t.salesTotal, t.salesCurrency, 'sale'];
+    return n + (n === 1 ? ' product' : ' products') + (side[0] ? ' \u00b7 ' + side[2] + ' ' + fmtDashboardMoney(side[0], side[1]) : '');
+  }
+  if(sec === 'quote-customer') return [fv('vessel'), fv('vOwner'), fv('quoteRef')].filter(Boolean).map(x => formSecClip(x, 30)).join(' \u00b7 ');
+  if(sec === 'sup-supplier') return [fv('orderNumberSupply'), fv('supplierName')].filter(Boolean).map(x => formSecClip(x, 34)).join(' \u00b7 ');
+  if(sec === 'inv-invoice'){ const t = typeof getInvoiceType === 'function' ? getInvoiceType() : ''; const name = { invoice:'Full invoice', commission:'Commission invoice', interest:'Interest invoice' }[t] || t; return [fv('orderNumberInvoice'), name].filter(Boolean).join(' \u00b7 '); }
+  return null;
+}
+function updateFormSectionSummaries(){
+  document.querySelectorAll('details.form-sec').forEach(d => {
+    let whole = null;
+    try{ whole = formSecSectionSummary(d.dataset.sec); }catch(e){ whole = null; }
+    const parts = whole !== null ? [whole].filter(Boolean) : [...d.querySelectorAll(':scope > .form-sec-body > fieldset')].map(formSecPart).filter(Boolean);
+    const isMore = /-more$/.test(d.dataset.sec);
+    const el = d.querySelector('.form-sec-sum');
+    if(el) el.textContent = parts.length ? parts.join(' \u00b7 ') : (isMore ? 'Nothing changed' : '');
+  });
+  const vs = document.getElementById('vesselSpecificsSum');
+  if(vs){
+    const bits = [];
+    const imo = fv('vIMO'), flag = fv('vFlag'), fit = fv('vFitting');
+    if(imo) bits.push('IMO ' + imo);
+    if(flag) bits.push(flag);
+    if(fit) bits.push(formSecClip(fit, 20));
+    const show = document.getElementById('showVesselSpecifics'), bo = document.getElementById('buyerOverrideToggle');
+    bits.push(show && show.checked ? 'shown on quote' : 'not shown on quote');
+    if(bo && bo.checked) bits.push('buyer is not the owner');
+    vs.textContent = '\u2014 ' + bits.join(' \u00b7 ');
+    // Anything set in here that changes the quote keeps it open, so it's never hidden.
+    if((show && show.checked) || (bo && bo.checked)) document.getElementById('vesselSpecificsFold').open = true;
+  }
+}
 /* ============ CANCELLATION REASON (W4, 19 Dec 2026) ============
    Picking Cancelled (from the status badge, or "Mark as Cancelled instead"
    when deleting) asks why, with quick choices plus an optional note. It can
@@ -12240,6 +12539,7 @@ async function syncCancelReasonColumn(){
   }catch(e){ console.warn('TS: saving the cancellation reason to the list failed - it is kept with the order and tried again on the next save', e); }
 }
 function render(){
+  scheduleFormSectionSummaries();
   syncAttachSpecsBox('quote');
   syncAttachSpecsBox('customer');
   renderVesselMetaLine();
@@ -14115,6 +14415,7 @@ function switchOrderPage(page){
     document.getElementById('pageTab'+cap(p)).classList.toggle('active', p===page);
   });
   placeOptionEditor();
+  scheduleFormSectionSummaries();
   if(page==='enquire') renderEnquiry();
   if(page==='supply') renderSupply();
   if(page==='customer') renderCustomer();
