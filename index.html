@@ -563,6 +563,11 @@
   .ac-head.ac-subhead{position:static; background:#fff; border-top:1px solid var(--line);}
   .vessel-meta-line{font-size:11.5px; color:var(--ink-soft); margin-top:5px; font-family:var(--mono);}
   .product-block{border:1.5px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; position:relative; background:#FCFAF5;}
+  /* Recent prices at this port (X4) */
+  .recent-prices:empty{display:none;}
+  .recent-prices{margin-top:10px; padding:8px 10px; border-radius:8px; background:#F3EFE6; font-size:12px; line-height:1.5; color:var(--ink-soft);}
+  .recent-prices b{color:var(--ink);}
+  .recent-prices .rp-head{font-weight:700; text-transform:uppercase; letter-spacing:0.04em; font-size:11px; margin-bottom:2px;}
   .product-block .pb-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;}
   .preset-wrap{position:relative; display:inline-block;}
   .preset-menu{position:absolute; z-index:30; top:100%; left:0; margin-top:4px; background:#fff; border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 20px rgba(15,42,63,0.15); padding:6px; display:none; min-width:230px;}
@@ -8463,6 +8468,80 @@ function renderOrderProductBlocks(){
     container.appendChild(div);
   });
 }
+/* ============ RECENT PRICES AT THIS PORT (X4, 20 Dec 2026) ============
+   Under each product on the Quote and Nominate pages: the last three deals
+   at the same port for the same product (not this one) - when, which deal
+   and vessel, and the selling and buying prices - so a quote can start from
+   what was charged and paid last time. Fetched once per port while one of
+   those two pages is open (two quick reads), kept for five minutes. */
+const recentPricesCache = {};
+function recentPricesEntry(portId){
+  const c = recentPricesCache[portId];
+  if(c && Date.now() - c.at < 5 * 60 * 1000) return c;
+  const entry = recentPricesCache[portId] = { at: Date.now(), rows: null };
+  (async () => {
+    const client = window.TS && window.TS.getClient && window.TS.getClient();
+    if(!client) return [];
+    const { data: orders, error } = await client.from('orders')
+      .select('id, order_number, quote_ref, status, eta, delivery_date, final_eta, created_at, vessel_name_snapshot')
+      .eq('port_id', portId).is('deleted_at', null).order('created_at', { ascending: false }).limit(100);
+    if(error) throw error;
+    if(!orders || !orders.length) return [];
+    const { data: lines, error: e2 } = await client.from('order_products')
+      .select('order_id, product_id, product_name_snapshot, sell_price, sell_currency, sell_unit, cost_price, cost_currency, cost_unit')
+      .in('order_id', orders.map(o => o.id));
+    if(e2) throw e2;
+    const byId = {}; orders.forEach(o => { byId[o.id] = o; });
+    return (lines || []).map(l => Object.assign({}, l, { order: byId[l.order_id] })).filter(l => l.order);
+  })().then(rows => { entry.rows = rows; fillRecentPrices(); },
+    e => { console.warn('TS: recent prices could not be loaded', e); entry.rows = []; entry.at = 0; });
+  return entry;
+}
+function recentPriceDate(l){ return String(l.order.final_eta || l.order.delivery_date || l.order.eta || l.order.created_at || '').slice(0, 10); }
+function recentPricesForBlock(b, rows){
+  const name = (productBlockName(b) || '').trim().toLowerCase();
+  if(!name) return [];
+  const pid = resolveProductId(productBlockName(b));
+  return rows.filter(l => l.order.id !== currentOrderDbId
+      && ((pid && l.product_id === pid) || (l.product_name_snapshot || '').trim().toLowerCase() === name)
+      && (l.sell_price != null || l.cost_price != null))
+    .sort((a, c) => recentPriceDate(c).localeCompare(recentPriceDate(a)))
+    .slice(0, 3);
+}
+function recentPriceAmount(price, currency, unit){
+  if(price === null || price === undefined || price === '' || !Number.isFinite(Number(price))) return '';
+  // Per-litre prices need more than two decimals (0.025, 0.8125)
+  const n = Number(price), small = Math.abs(n) < 10;
+  let t = n.toFixed(small ? 4 : 2);
+  if(small) t = t.replace(/0{1,2}$/, '');
+  return `${escHtml(currency || '')} ${escHtml(formatNumberDisplay(t))}${unit ? ' / ' + escHtml(unit) : ''}`;
+}
+function fillRecentPrices(){
+  const pageOpen = ['orderPageQuote', 'orderPageSupply'].some(id => document.getElementById(id)?.classList.contains('active'));
+  const els = document.querySelectorAll('.recent-prices');
+  if(!els.length) return;
+  const portId = resolvePortId();
+  if(!portId || !pageOpen){ els.forEach(el => { el.innerHTML = ''; }); return; }
+  const entry = recentPricesEntry(portId);
+  if(!entry.rows) return; // loading - filled when it lands
+  const portName = fv('port');
+  els.forEach(el => {
+    const b = productBlocks[Number(el.dataset.idx)];
+    const hits = b ? recentPricesForBlock(b, entry.rows) : [];
+    if(!hits.length){ el.innerHTML = ''; return; }
+    el.innerHTML = `<div class="rp-head">Recent at ${escHtml(portName)}</div>` + hits.map(l => {
+      const o = l.order;
+      const isOrder = !!o.order_number && o.status !== 'cancelled';
+      const tag = o.status === 'cancelled' ? ' (lost)' : (isOrder ? '' : ' (' + statusEnumToLabel(o.status).toLowerCase() + ')');
+      const sell = recentPriceAmount(l.sell_price, l.sell_currency, l.sell_unit), cost = recentPriceAmount(l.cost_price, l.cost_currency, l.cost_unit);
+      const parts = [];
+      if(sell) parts.push((isOrder ? 'sold ' : 'quoted ') + `<b>${sell}</b>`);
+      if(cost) parts.push((isOrder ? 'bought ' : 'cost ') + cost);
+      const when = recentPriceDate(l);
+      return `<div>${escHtml(when ? fmtDashboardDate(when) : '')} \u00b7 ${escHtml(o.order_number || o.quote_ref || '')}${escHtml(tag)} \u00b7 ${escHtml(o.vessel_name_snapshot || '')} \u2014 ${parts.join(', ')}</div>`;
+    }).join('');
+  });
+}
 function renderQuoteProductBlocks(){
   const container = document.getElementById('productBlocksQuote');
   if(!container) return;
@@ -8474,9 +8553,10 @@ function renderQuoteProductBlocks(){
   productBlocks.forEach((b, idx)=>{
     const div = document.createElement('div');
     div.className = 'product-block';
-    div.innerHTML = b.kind === 'fuel' ? fuelBlockPriceHTML(b, idx) : otherBlockPriceHTML(b, idx);
+    div.innerHTML = (b.kind === 'fuel' ? fuelBlockPriceHTML(b, idx) : otherBlockPriceHTML(b, idx)) + `<div class="recent-prices" data-idx="${idx}" data-side="sell"></div>`;
     container.appendChild(div);
   });
+  fillRecentPrices();
 }
 function renderSupplyProductBlocks(){
   const container = document.getElementById('productBlocksSupply');
@@ -8489,9 +8569,10 @@ function renderSupplyProductBlocks(){
   productBlocks.forEach((b, idx)=>{
     const div = document.createElement('div');
     div.className = 'product-block';
-    div.innerHTML = productBlockCostHTML(b, idx);
+    div.innerHTML = productBlockCostHTML(b, idx) + `<div class="recent-prices" data-idx="${idx}" data-side="cost"></div>`;
     container.appendChild(div);
   });
+  fillRecentPrices();
 }
 function renderCustomerProductBlocks(){
   const container = document.getElementById('productBlocksCustomer');
@@ -14666,6 +14747,7 @@ function switchOrderPage(page){
   if(page==='customer') renderCustomer();
   if(page==='invoice'){ defaultCostAdjustmentCurrencyIfUntouched(); renderInvoicePreviewOnly(); }
   if(page==='summary') renderSummary();
+  if(page==='quote' || page==='supply') fillRecentPrices();
   // The contact picker is deliberately on-demand (a "Show available
   // contacts" button, not auto-loaded) to avoid a fetch on every page a
   // person hasn't even opened it on - but once it HAS been shown, it needs
