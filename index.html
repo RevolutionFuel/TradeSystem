@@ -334,6 +334,15 @@
   .dash-money .dash-amt{white-space:nowrap;}
   .dash-pill{display:inline-block; font-size:10.5px; font-weight:700; line-height:1; padding:4px 9px; border-radius:999px; white-space:nowrap; letter-spacing:0.02em; color:#fff; vertical-align:middle;}
   .dash-pill + .dash-pill{margin-left:4px;}
+  .dash-pill.reason{background:#F3E7E4; color:#7A3B2E; max-width:260px; overflow:hidden; text-overflow:ellipsis; font-weight:600; text-transform:none;}
+  .tsb-cancel-reason{display:inline-block; vertical-align:middle; margin-left:6px; cursor:pointer; color:#8a5044; font-size:13px; font-weight:600; text-decoration:underline dotted; text-underline-offset:3px; max-width:380px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .tsb-cancel-reason:hover{color:#5f3328;}
+  .tsb-cancel-reason.missing{color:#B3492E; text-decoration:underline;}
+  @media (max-width:640px){ .tsb-cancel-reason{max-width:190px;} }
+  .cr-chips{display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px;}
+  .cr-chip{border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:7px 12px; font-size:13px; cursor:pointer; font-family:var(--body);}
+  .cr-chip:hover{border-color:#8a5044;}
+  .cr-chip.on{background:#8a5044; border-color:#8a5044; color:#fff;}
   .dash-pill.red{background:#B3492E;} .dash-pill.grey{background:#ECEEF1; color:#4B5563;} .dash-pill.amber{background:#FDF0D9; color:#8A5A00;}
   @media (max-width:640px){
     .dash-section{padding:10px 8px 4px;}
@@ -3099,6 +3108,10 @@ let selectedVessel = null;
 // at all, so pressing copy on a dead enquiry doesn't quietly resurrect it.
 let orderStatusFlags = { awaitingPrices:false, quoted:false, supplierConfirmed:false, customerConfirmed:false, invoiced:false };
 let manualStatusOverride = null;
+// Why a cancelled deal was cancelled (W4, 19 Dec 2026). Saved in the order's
+// details and copied to orders.dead_cancelled_reason so lists can show it.
+let cancelReason = '';
+let cancelReasonColumnValue = null; // what orders.dead_cancelled_reason holds now, as far as this screen knows
 // The day the order was confirmed: the first Nomination (supplier) or
 // Confirmation (customer) sent, whichever comes first - copied to the
 // master spreadsheet as the Order Date (John, 20 Nov 2026). The day the
@@ -5739,6 +5752,7 @@ async function saveOrderToDatabase(){
       try{
         const result = await window.TS.saveOrder(state, currentOrderDbId);
         currentOrderDbId = result.id;
+        syncCancelReasonColumn();
         lastSavedStateJson = stateForComparison(collectQuoteState());
         orderIsDirty = false;
         updateSaveBar();
@@ -5905,7 +5919,7 @@ function dashboardSearchWords(){
 }
 function dashboardSearchRows(words){
   return dashboardRows.filter(r => {
-    const hay = dashboardSearchNorm([r.vesselName, r.orderNumber, r.quoteRef, r.customerName, r.supplierName, r.portName, r.broker, statusEnumToLabel(r.status)].join(' \u00b7 '));
+    const hay = dashboardSearchNorm([r.vesselName, r.orderNumber, r.quoteRef, r.customerName, r.supplierName, r.portName, r.broker, statusEnumToLabel(r.status), r.cancelReason].join(' \u00b7 '));
     return words.every(w => hay.includes(w));
   });
 }
@@ -6040,6 +6054,7 @@ function deleteCurrentOrder(){
     async () => {
       await window.TS.markOrderStatus(currentOrderDbId, 'cancelled');
       setManualStatus('Cancelled');
+      setTimeout(() => showCancelReasonModal(), 0);
     }
   );
 }
@@ -6125,7 +6140,7 @@ async function loadDashboardData(prefetched){
   try{
     dashboardRows = await (prefetched || window.TS.listOrders());
     const extras = await extrasP;
-    dashboardRows.forEach(r => { const x = extras[r.id]; if(x){ r.supplyPaymentTerms = x.supplyPaymentTerms; r.invoiceType = x.invoiceType; } });
+    dashboardRows.forEach(r => { const x = extras[r.id]; if(x){ r.supplyPaymentTerms = x.supplyPaymentTerms; r.invoiceType = x.invoiceType; r.cancelReason = x.cancelReason; } });
   }catch(e){
     console.error('TS: listOrders failed', e);
     container.innerHTML = '<div class="hint">Could not load right now \u2014 check your connection and press Refresh.</div>';
@@ -6142,10 +6157,10 @@ async function fetchDashboardExtras(){
   try{
     const client = window.TS && window.TS.getClient && window.TS.getClient();
     if(!client) return {};
-    const { data, error } = await client.from('orders').select('id, supply_payment_terms, invoice_type').is('deleted_at', null).limit(1000);
+    const { data, error } = await client.from('orders').select('id, supply_payment_terms, invoice_type, dead_cancelled_reason').is('deleted_at', null).limit(1000);
     if(error) throw error;
     const out = {};
-    (data || []).forEach(o => { out[o.id] = { supplyPaymentTerms: o.supply_payment_terms || '', invoiceType: o.invoice_type || '' }; });
+    (data || []).forEach(o => { out[o.id] = { supplyPaymentTerms: o.supply_payment_terms || '', invoiceType: o.invoice_type || '', cancelReason: o.dead_cancelled_reason || '' }; });
     return out;
   }catch(e){ console.warn('TS: dashboard payment terms fetch failed', e); return {}; }
 }
@@ -6250,7 +6265,7 @@ function dashboardSupplierDue(r){
 function dashboardRowDecor(r){
   const status = dashboardStatusPill(r);
   const date = dashboardRowDate(r);
-  if(r.status === 'cancelled') return { tone:'', pills:status, dateLabel: r.orderNumber ? 'Delivery' : 'ETA' };
+  if(r.status === 'cancelled') return { tone:'', pills:status + (r.cancelReason ? `<span class="dash-pill reason" title="${escAttr(r.cancelReason)}">${escHtml(r.cancelReason)}</span>` : ''), dateLabel: r.orderNumber ? 'Delivery' : 'ETA' };
   if(!r.orderNumber){
     const t = dashboardTiming(dashboardDaysUntil(date));
     return { tone:t.tone, pills:status + t.pill, dateLabel:'ETA' };
@@ -12051,8 +12066,11 @@ function renderTradeSummaryBar(){
       <span class="status-picker-dot" style="background:${getOrderStatusColor(s)};"></span>${escHtml(s)}
     </div>`
   ).join('');
+  const reasonHtml = status !== 'Cancelled' ? '' : cancelReason
+    ? ` <span class="tsb-cancel-reason" onclick="showCancelReasonModal()" title="Reason: ${escAttr(cancelReason)} \u2014 click to change">${escHtml(cancelReason)}</span>`
+    : ` <span class="tsb-cancel-reason missing" onclick="showCancelReasonModal()" title="Say why this was cancelled">+ Add reason</span>`;
   const statusHtml = `<span class="tsb-item" style="position:relative;">
-    <span class="tsb-status-badge" style="background:${getOrderStatusColor(status)}; cursor:pointer;" onclick="toggleStatusPicker(event)" title="Click to change the status manually">${escHtml(status)} \u25be</span>
+    <span class="tsb-status-badge" style="background:${getOrderStatusColor(status)}; cursor:pointer;" onclick="toggleStatusPicker(event)" title="Click to change the status manually">${escHtml(status)} \u25be</span>${reasonHtml}
     <div class="status-picker-menu" id="statusPickerMenu" style="display:none;">${menuItems}</div>
   </span>`;
   // The save-state pill is rendered as part of this same bar (folded in
@@ -12125,8 +12143,101 @@ async function pickManualStatus(status){
       render();
     }
   }
+  const wasCancelled = getOrderStatus() === 'Cancelled';
   setManualStatus(status);
   closeStatusPickerOnce();
+  if(status === 'Cancelled' && !wasCancelled) showCancelReasonModal();
+}
+/* ============ CANCELLATION REASON (W4, 19 Dec 2026) ============
+   Picking Cancelled (from the status badge, or "Mark as Cancelled instead"
+   when deleting) asks why, with quick choices plus an optional note. It can
+   be skipped and added or changed later from the order bar. Stored as
+   "Choice - note", the choice alone, or the note alone. */
+const CANCEL_REASONS = [
+  'Customer bought elsewhere',
+  'Customer no longer needs fuel',
+  'Vessel plans changed',
+  'Supplier couldn\u2019t supply',
+  'No reply from customer',
+  'Payment or credit terms',
+  'Duplicate or entered by mistake'
+];
+function splitCancelReason(text){
+  const t = String(text || '').trim();
+  for(const c of CANCEL_REASONS){
+    if(t === c) return { choice:c, note:'' };
+    if(t.startsWith(c + ' \u2014 ')) return { choice:c, note:t.slice(c.length + 3) };
+  }
+  return { choice:'', note:t };
+}
+function showCancelReasonModal(onDone){
+  const existing = document.getElementById('cancelReasonOverlay');
+  if(existing) existing.remove();
+  const cur = splitCancelReason(cancelReason);
+  let choice = cur.choice;
+  const ref = fv('orderNumberSupply') || fv('orderNumberCustomer') || fv('orderNumberInvoice') || fv('quoteRef') || '';
+  const vessel = fv('vessel') || '';
+  const overlay = document.createElement('div');
+  overlay.id = 'cancelReasonOverlay';
+  overlay.style.cssText = 'position:fixed; inset:0; background:rgba(10,26,58,0.55); z-index:100000; display:flex; align-items:center; justify-content:center; padding:20px;';
+  overlay.innerHTML = `
+    <div role="dialog" aria-modal="true" aria-labelledby="cancelReasonTitle" style="background:#fff; border-radius:10px; max-width:460px; width:100%; padding:22px 22px 18px; box-shadow:0 12px 40px rgba(0,0,0,0.3); box-sizing:border-box;">
+      <div id="cancelReasonTitle" style="font-weight:700; font-size:17px; color:#8a5044; margin-bottom:4px;">Why was this cancelled?</div>
+      <div style="font-size:13px; color:var(--ink-soft); margin-bottom:14px;">${escHtml([ref, vessel].filter(Boolean).join(' \u2014 ') || 'This deal')}</div>
+      <div class="cr-chips">${CANCEL_REASONS.map((c, i) => `<button type="button" class="cr-chip${c === choice ? ' on' : ''}" data-i="${i}">${escHtml(c)}</button>`).join('')}</div>
+      <label for="cancelReasonNote" style="display:block; font-size:12.5px; font-weight:600; color:var(--ink-soft); margin-bottom:4px;">Details (optional)</label>
+      <textarea id="cancelReasonNote" rows="2" maxlength="300" placeholder="e.g. went with another supplier at $15/mt less" style="width:100%; box-sizing:border-box; margin:0 0 14px; resize:vertical;">${escHtml(cur.note)}</textarea>
+      <div style="display:flex; gap:10px; justify-content:flex-end; align-items:center;">
+        <button type="button" class="btn-ghost btn-sm" id="cancelReasonSkip">${cancelReason ? 'Close' : 'Skip for now'}</button>
+        <button type="button" class="btn-primary btn-sm" id="cancelReasonSave">Save reason</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+  const note = overlay.querySelector('#cancelReasonNote');
+  const saveBtn = overlay.querySelector('#cancelReasonSave');
+  const refresh = () => { saveBtn.disabled = !choice && !note.value.trim(); };
+  overlay.querySelectorAll('.cr-chip').forEach(b => b.onclick = () => {
+    const c = CANCEL_REASONS[Number(b.dataset.i)];
+    choice = choice === c ? '' : c;
+    overlay.querySelectorAll('.cr-chip').forEach(x => x.classList.toggle('on', CANCEL_REASONS[Number(x.dataset.i)] === choice));
+    refresh();
+  });
+  note.addEventListener('input', refresh);
+  refresh();
+  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); if(onDone) onDone(); };
+  const onKey = e => { if(e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  overlay.addEventListener('click', e => { if(e.target === overlay) close(); });
+  overlay.querySelector('#cancelReasonSkip').onclick = close;
+  saveBtn.onclick = () => {
+    const n = note.value.trim().replace(/\s+/g, ' ');
+    setCancelReason(choice && n ? choice + ' \u2014 ' + n : (choice || n));
+    close();
+  };
+  setTimeout(() => { const first = overlay.querySelector('.cr-chip.on') || overlay.querySelector('.cr-chip'); if(first) first.focus(); }, 0);
+}
+function setCancelReason(text){
+  cancelReason = String(text || '').trim();
+  renderTradeSummaryBar();
+  // A deal already in the database gets the reason straight away, so the
+  // lists show it even before the next Save (which also keeps it in step).
+  syncCancelReasonColumn();
+}
+// Keeps orders.dead_cancelled_reason in step: the reason while the deal is
+// Cancelled, empty otherwise. Only writes when the value would change.
+async function syncCancelReasonColumn(){
+  if(!isRealUuid(currentOrderDbId)) return;
+  const want = getOrderStatus() === 'Cancelled' ? (cancelReason || null) : null;
+  if(want === cancelReasonColumnValue) return;
+  const client = window.TS && window.TS.getClient && window.TS.getClient();
+  if(!client) return;
+  const id = currentOrderDbId;
+  try{
+    const { error } = await client.from('orders').update({ dead_cancelled_reason: want }).eq('id', id);
+    if(error) throw error;
+    if(id === currentOrderDbId) cancelReasonColumnValue = want;
+    const row = dashboardRows.find(r => r.id === id); if(row) row.cancelReason = want || '';
+  }catch(e){ console.warn('TS: saving the cancellation reason to the list failed - it is kept with the order and tried again on the next save', e); }
 }
 function render(){
   syncAttachSpecsBox('quote');
@@ -13581,6 +13692,8 @@ async function clearOrder(){
   orderIsDirty = false;
   orderStatusFlags = { awaitingPrices:false, quoted:false, supplierConfirmed:false, customerConfirmed:false, invoiced:false };
   manualStatusOverride = null;
+  cancelReason = '';
+  cancelReasonColumnValue = null;
   orderConfirmedDate = '';
   multiSupplierMode = false;
   currentSupplyViewSupplier = null;
@@ -18067,6 +18180,7 @@ function collectQuoteState(){
     orderStatusFlags: Object.assign({}, orderStatusFlags),
     orderConfirmedDate: orderConfirmedDate,
     manualStatusOverride: manualStatusOverride,
+    cancelReason: cancelReason,
     checkedConditionTexts: getCheckedConditions(),
     supCheckedNoteTexts: getSupCheckedNotes(),
     supCustomNotes: supCustomNotes.slice(),
@@ -18347,6 +18461,8 @@ async function applyQuoteState(data){
   orderStatusFlags = Object.assign({awaitingPrices:false, quoted:false, supplierConfirmed:false, customerConfirmed:false, invoiced:false}, data.orderStatusFlags || {});
   orderConfirmedDate = data.orderConfirmedDate || '';
   manualStatusOverride = (data.manualStatusOverride && STATUS_LIST.includes(data.manualStatusOverride)) ? data.manualStatusOverride : null;
+  cancelReason = typeof data.cancelReason === 'string' ? data.cancelReason : '';
+  cancelReasonColumnValue = manualStatusOverride === 'Cancelled' ? (cancelReason || null) : null;
 
   // The old per-product supplier mode is retired (no saved order used it).
   multiSupplierMode = false;
