@@ -2225,17 +2225,17 @@ const SIGNATURES = {
     name:"John Sipson",
     company:"Revolution Fuel",
     trading:"The trading name of Revolution Fuel (Marine) Limited",
-    address:"45 Fitzroy Street, London, W1T 6EB",
+    address:"Silverstream House, 45 Fitzroy Street, London, W1T 6EB",
     mobile:"+44 73 9990 4444",
     office:"+44 20 7383 7072",
     email:"john@revolutionfuel.com",
-    web:""
+    web:"www.revolutionfuel.com"
   },
   barnaby: {
     name:"Barnaby Skipwith",
     company:"Revolution Fuel",
     trading:"The trading name of Revolution Fuel (Marine) Limited",
-    address:"45 Fitzroy Street, London, W1T 6EB",
+    address:"Silverstream House, 45 Fitzroy Street, London, W1T 6EB",
     mobile:"+44 7554 534317",
     office:"+44 20 7383 7072",
     email:"barnaby@revolutionfuel.com",
@@ -2245,11 +2245,11 @@ const SIGNATURES = {
     name:"",
     company:"Revolution Fuel",
     trading:"The trading name of Revolution Fuel (Marine) Limited",
-    address:"45 Fitzroy Street, London, W1T 6EB",
+    address:"Silverstream House, 45 Fitzroy Street, London, W1T 6EB",
     mobile:"",
     office:"+44 20 7383 7072",
     email:"fuel@revolutionfuel.com",
-    web:""
+    web:"www.revolutionfuel.com"
   }
 };
 // Shared by both the Quote page's and Supply Confirmation's signature pickers.
@@ -2304,12 +2304,57 @@ function renderSalutationOptions(){
 // The extra line in the emails, as its own paragraph after the salutation.
 function hopeAllWellHtml(p, blank){ return HOPE_ALL_WELL ? [p(HOPE_ALL_WELL_TEXT), blank()] : []; }
 function hopeAllWellLines(){ return HOPE_ALL_WELL ? [HOPE_ALL_WELL_TEXT, ''] : []; }
-// Every email's signature ends with the company's legal notice (it used to
-// be on the Quote email only).
+// Email body text colour. 'windowtext' is what Outlook/Word itself writes
+// for "Automatic" text, so pasted or drafted emails match text typed in
+// Outlook (black, and flips correctly in dark mode). Browsers show it as
+// black. Was #0F2A3F (dark navy), which didn't match (John, 19 Dec 2026).
+const EMAIL_TEXT_COLOUR = 'windowtext';
+const SIG_PURPLE = '#1F064F';
+// Every email's signature ends with the company's legal notice: 8pt, one
+// paragraph per line, no gap between them (John's Outlook signature style).
 function legalFooterHtml(FF){
-  return LEGAL_FOOTER.split('\n\n').map(t => `<p style="${FF} font-size:8pt; color:#8A8577; margin:0 0 4pt 0; mso-margin-top-alt:0; mso-margin-bottom-alt:4pt; line-height:100%;">${escHtml(t)}</p>`).join('');
+  return LEGAL_FOOTER.split('\n').map(t => `<p style="${FF} font-size:8pt; color:${EMAIL_TEXT_COLOUR}; margin:0; mso-margin-top-alt:0; mso-margin-bottom-alt:0; line-height:100%;">${escHtml(t)}</p>`).join('');
 }
-const LEGAL_FOOTER = 'Revolution Fuel (Marine) Limited \u2013 "Revolution Fuel"; Registered in England and Wales. Registered No: 10142387.\n\nThis message and any attachments are intended for the recipient only and contains confidential and privileged information. Any review, disclosure, copying, use, or distribution is not permitted. If you have received this communication in error, please notify us and erase the communication from your system.';
+const LEGAL_FOOTER = 'Revolution Fuel (Marine) Limited: "Revolution Fuel" - Registered England and Wales, No: 10142387\nThis message and attachments are intended for the recipient only and contains confidential information. Disclosure or distribution is not permitted and communications received in error should be deleted';
+// One signature block for every email (Enquire, Quote, Supply, Customer,
+// Invoice), matching John's Outlook signature (19 Dec 2026): Calibri Light
+// 12pt, small text 8pt; name, gap, "Revolution Fuel" bold purple, trading
+// name and address small, gap, phones/email/web, gap, legal notice. Starts
+// after "Best regards," and its blank line, which each email adds itself.
+function signatureBlockHtml(sigKey, FF){
+  const s = SIGNATURES[sigKey];
+  if(!s) return '';
+  const line = (html, size) => `<p style="${FF} font-size:${size || 12}pt; color:${EMAIL_TEXT_COLOUR}; margin:0; mso-margin-top-alt:0; mso-margin-bottom-alt:0; line-height:100%;">${html}</p>`;
+  const gap = () => line('&nbsp;');
+  const link = (href, text) => `<a href="${href}" style="color:${SIG_PURPLE}; text-decoration:underline;">${escHtml(text)}</a>`;
+  const out = [];
+  if(s.name){ out.push(line(escHtml(s.name))); out.push(gap()); }
+  out.push(`<p style="${FF} font-size:12pt; font-weight:bold; color:${SIG_PURPLE}; margin:0; mso-margin-top-alt:0; mso-margin-bottom-alt:0; line-height:100%;">${escHtml(s.company)}</p>`);
+  out.push(line(escHtml(s.trading), 8));
+  out.push(line(escHtml(s.address), 8));
+  out.push(gap());
+  if(s.mobile) out.push(line(`Mob/WhatsApp: ${escHtml(s.mobile)}`));
+  if(s.office) out.push(line(`London Office: ${escHtml(s.office)}`));
+  out.push(line(`Email: ${link('mailto:' + s.email, s.email)}`));
+  if(s.web) out.push(line(`Web: ${link('https://' + s.web.replace(/^https?:\/\//, ''), s.web)}`));
+  out.push(gap());
+  out.push(legalFooterHtml(FF));
+  return out.join('');
+}
+// Plain-text twin of signatureBlockHtml().
+function signatureBlockLines(sigKey){
+  const s = SIGNATURES[sigKey];
+  if(!s) return [];
+  const lines = [];
+  if(s.name) lines.push(s.name, '');
+  lines.push(s.company, s.trading, s.address, '');
+  if(s.mobile) lines.push('Mob/WhatsApp: ' + s.mobile);
+  if(s.office) lines.push('London Office: ' + s.office);
+  lines.push('Email: ' + s.email);
+  if(s.web) lines.push('Web: ' + s.web);
+  lines.push('', LEGAL_FOOTER);
+  return lines;
+}
 
 const FLAG_NAMES = {
   'MH':'Marshall Islands','MT':'Malta','KY':'Cayman Islands','GB':'Great Britain (UK)',
@@ -9161,12 +9206,13 @@ function buildProfitSummaryHtmlForCurrentBlocks(costAdjustment){
 
 function buildOrderSummaryTableHtml(priceMode, plainColors, filterToSupplierView, tightLayout, priceLabel){
   priceMode = priceMode === 'cost' ? 'cost' : 'selling';
-  const labelColor = plainColors ? '#0F2A3F' : '#1F064F';
+  const labelColor = plainColors ? EMAIL_TEXT_COLOUR : '#1F064F';
+  const cellColor = plainColors ? EMAIL_TEXT_COLOUR : '#0F2A3F';
   const FF = "font-family:'Calibri Light','Calibri','Segoe UI Light','Segoe UI',Arial,sans-serif;";
   const rows = buildOrderSummaryRows(filterToSupplierView);
   if(rows.length === 0) return '';
   const th = (text, align) => `<th style="${FF} text-align:${align||'left'}; padding:${tightLayout?'4pt 6pt':'6pt 8pt'}; border-bottom:2pt solid #DAD3C1; font-size:${tightLayout?'8pt':'9.5pt'}; text-transform:uppercase; letter-spacing:0.3pt; color:#4B6072;">${escHtml(text)}</th>`;
-  const td = (html, align, extra) => `<td style="${FF} text-align:${align||'left'}; padding:${tightLayout?'3pt 6pt':'5pt 8pt'}; border-bottom:1pt solid #E8E3D6; font-size:${tightLayout?'9pt':'11pt'}; color:#0F2A3F; ${extra||''}">${html}</td>`;
+  const td = (html, align, extra) => `<td style="${FF} text-align:${align||'left'}; padding:${tightLayout?'3pt 6pt':'5pt 8pt'}; border-bottom:1pt solid #E8E3D6; font-size:${tightLayout?'9pt':'11pt'}; color:${cellColor}; ${extra||''}">${html}</td>`;
 
   let t = `<table cellpadding="0" cellspacing="0" style="width:100%; border-collapse:collapse; margin:2pt 0 8pt 0; page-break-inside:${tightLayout?'auto':'avoid'};">
     <thead><tr>${th('Product')}${th('Quantity','right')}${th(priceLabel||'Price','right')}${th('Sub Total','right')}</tr></thead><tbody>`;
@@ -9240,13 +9286,14 @@ function buildOrderSummaryTableHtml(priceMode, plainColors, filterToSupplierView
 // conversion, the same way every other total in this app is calculated).
 // Fee rows are skipped entirely - there's no per-fee commission concept,
 // since margin/profit are only ever computed per product block.
-function buildCommissionSummaryTableHtml(filterToSupplierView, tightLayout){
+function buildCommissionSummaryTableHtml(filterToSupplierView, tightLayout, forEmail){
   const labelColor = '#1F064F';
+  const cellColor = forEmail ? EMAIL_TEXT_COLOUR : '#0F2A3F';
   const FF = "font-family:'Calibri Light','Calibri','Segoe UI Light','Segoe UI',Arial,sans-serif;";
   const rows = buildOrderSummaryRows(filterToSupplierView).filter(r => !r.indent && r.profit !== null && r.margin !== null);
   if(rows.length === 0) return '';
   const th = (text, align) => `<th style="${FF} text-align:${align||'left'}; padding:${tightLayout?'4pt 6pt':'6pt 8pt'}; border-bottom:2pt solid #DAD3C1; font-size:${tightLayout?'8pt':'9.5pt'}; text-transform:uppercase; letter-spacing:0.3pt; color:#4B6072;">${escHtml(text)}</th>`;
-  const td = (html, align, extra) => `<td style="${FF} text-align:${align||'left'}; padding:${tightLayout?'3pt 6pt':'5pt 8pt'}; border-bottom:1pt solid #E8E3D6; font-size:${tightLayout?'9pt':'11pt'}; color:#0F2A3F; ${extra||''}">${html}</td>`;
+  const td = (html, align, extra) => `<td style="${FF} text-align:${align||'left'}; padding:${tightLayout?'3pt 6pt':'5pt 8pt'}; border-bottom:1pt solid #E8E3D6; font-size:${tightLayout?'9pt':'11pt'}; color:${cellColor}; ${extra||''}">${html}</td>`;
 
   let t = `<table cellpadding="0" cellspacing="0" style="width:100%; border-collapse:collapse; margin:2pt 0 8pt 0; page-break-inside:${tightLayout?'auto':'avoid'};">
     <thead><tr>${th('Product')}${th('Quantity','right')}${th('Commission Per Unit','right')}${th('Total Commission','right')}</tr></thead><tbody>`;
@@ -9420,7 +9467,7 @@ function buildPdfQuotationHtml(docType, optionResolved){
   const issuedByLines = [];
   if(isConfirmation){
     issuedByLines.push(`<strong>Revolution Fuel (Marine) Limited</strong>`);
-    issuedByLines.push('45 Fitzroy Street, London, W1T 6EB');
+    issuedByLines.push('Silverstream House, 45 Fitzroy Street, London, W1T 6EB');
     if(sigKey !== 'blank'){
       const s = SIGNATURES[sigKey];
       if(s.name) issuedByLines.push(`<span style="display:block; margin-top:6px;"><strong>Authorised Signatory:</strong> ${escHtml(s.name)}</span>`);
@@ -10463,7 +10510,7 @@ function buildInvoicePdfHtml(){
 function buildInvoiceEmailHtml(){
   const inv = computeInvoiceData();
   const FF = "font-family:'Calibri Light','Calibri','Segoe UI Light','Segoe UI',Arial,sans-serif;";
-  const TXT = FF + "font-size:12pt; color:#0F2A3F;";
+  const TXT = FF + `font-size:12pt; color:${EMAIL_TEXT_COLOUR};`;
   const p = (html, marginBottom) => `<p style="${TXT} margin:0 0 ${marginBottom||0}pt 0; mso-margin-top-alt:0; mso-margin-bottom-alt:${marginBottom||0}pt;">${html}</p>`;
   const blank = () => `<p style="${TXT} margin:0; mso-margin-top-alt:0; mso-margin-bottom-alt:0; line-height:1;">&nbsp;</p>`;
   const ul = (items) => items.length ? `<ul style="${TXT} margin:0; padding-left:20pt; mso-margin-top-alt:0; mso-margin-bottom-alt:0;">${items.map(li=>`<li style="margin:0; mso-margin-top-alt:0; mso-margin-bottom-alt:0; line-height:100%;">${li}</li>`).join('')}</ul>` : '';
@@ -10536,13 +10583,7 @@ function buildInvoiceEmailHtml(){
     const s = SIGNATURES[sigKey];
     parts.push(p('Best regards,'));
     parts.push(blank());
-    parts.push(p(`<b style="color:#1F064F; font-size:13pt;">${escHtml(s.name || s.company)}</b>`));
-    if(s.name) parts.push(p(escHtml(s.company)));
-    if(s.mobile) parts.push(p(`<b style="color:#1F064F;">Mob/WhatsApp:</b> ${escHtml(s.mobile)}`));
-    else parts.push(p(`<b style="color:#1F064F;">London Office:</b> ${escHtml(s.office)}`));
-    parts.push(p(`<b style="color:#1F064F;">Email:</b> <a href="mailto:${escHtml(s.email)}" style="color:#1F064F;">${escHtml(s.email)}</a>`));
-    parts.push(blank());
-    parts.push(legalFooterHtml(FF));
+    parts.push(signatureBlockHtml(sigKey, FF));
   }
 
   return applyFormattingOptions(`<div style="${TXT} line-height:100%;">${parts.join('')}</div>`, 'Invoice');
@@ -10600,10 +10641,7 @@ function buildInvoiceEmailPlainText(){
   const sigKey = getInvoiceSignatureKey();
   if(sigKey !== 'blank'){
     const s = SIGNATURES[sigKey];
-    lines.push('Best regards,', '', s.name || s.company);
-    if(s.name) lines.push(s.company);
-    lines.push(s.mobile ? 'Mob/WhatsApp: ' + s.mobile : 'London Office: ' + s.office, 'Email: ' + s.email);
-    lines.push('', LEGAL_FOOTER);
+    lines.push('Best regards,', '', ...signatureBlockLines(sigKey));
   }
   return lines.join('\n');
 }
@@ -11083,7 +11121,7 @@ function buildPdfContentModel(docType){
   const sigKey = docType === 'supplier' ? getSupSignatureKey() : docType === 'customer' ? getCustSignatureKey() : getSignatureKey();
   const issuedByLines = [];
   issuedByLines.push('Revolution Fuel (Marine) Limited');
-  issuedByLines.push('45 Fitzroy Street, London, W1T 6EB');
+  issuedByLines.push('Silverstream House, 45 Fitzroy Street, London, W1T 6EB');
   if(sigKey !== 'blank' && SIGNATURES[sigKey] && SIGNATURES[sigKey].name){
     issuedByLines.push(`Authorised Signatory: ${SIGNATURES[sigKey].name}`);
   }
@@ -11843,14 +11881,7 @@ function buildPlainText(){
   const sigKey = getSignatureKey();
   if(sigKey !== 'blank'){
     const s = SIGNATURES[sigKey];
-    lines.push('Best regards,', '');
-    if(s.name) lines.push(s.name);
-    lines.push(s.company, s.trading, s.address, '');
-    if(s.mobile) lines.push('Mob/WhatsApp: ' + s.mobile);
-    lines.push('London Office: ' + s.office);
-    lines.push('Email: ' + s.email);
-    if(s.web) lines.push('Web: ' + s.web);
-    lines.push('', LEGAL_FOOTER);
+    lines.push('Best regards,', '', ...signatureBlockLines(sigKey));
   }
 
   return lines.join('\n');
@@ -11866,7 +11897,7 @@ function optionHeadingEmailHtml(text, FF){
    points, on every element, and spacing needs explicit margins or Word collapses it. */
 function buildEmailHtml(){
   const FF = "font-family:'Calibri Light','Calibri','Segoe UI Light','Segoe UI',Arial,sans-serif;";
-  const TXT = FF + "font-size:12pt; color:#0F2A3F;";
+  const TXT = FF + `font-size:12pt; color:${EMAIL_TEXT_COLOUR};`;
   // mso-margin-top-alt / mso-margin-bottom-alt override Word's own default paragraph
   // spacing directly — plain CSS margin isn't enough on its own, which is exactly the
   // bug that made the bullets look over-spaced earlier. Every paragraph below needs the
@@ -12007,8 +12038,8 @@ function buildEmailHtml(){
   const customList = getCustomNotes();
   if(notes.length || customList.length){
     parts.push(heading('Operational notes'));
-    const items = notes.map(n=>linkifyNotes(escHtml(n), '#0F2A3F'));
-    customList.forEach(c=>items.push(linkifyNotes(escHtml(c), '#0F2A3F')));
+    const items = notes.map(n=>linkifyNotes(escHtml(n), EMAIL_TEXT_COLOUR));
+    customList.forEach(c=>items.push(linkifyNotes(escHtml(c), EMAIL_TEXT_COLOUR)));
     parts.push(notesUl(items));
     parts.push(blank());
   }
@@ -12020,17 +12051,7 @@ function buildEmailHtml(){
     parts.push(blank());
     parts.push(p('Best regards,'));
     parts.push(blank());
-    if(s.name) parts.push(p(escHtml(s.name)));
-    parts.push(`<p style="${FF} font-size:13.5pt; font-weight:bold; color:#1F064F; margin:0; mso-margin-top-alt:0; mso-margin-bottom-alt:0;">${escHtml(s.company)}</p>`);
-    parts.push(p(escHtml(s.trading)));
-    parts.push(p(escHtml(s.address)));
-    parts.push(blank());
-    if(s.mobile) parts.push(p(`<b style="color:#1F064F;">Mob/WhatsApp:</b> ${escHtml(s.mobile)}`));
-    parts.push(p(`<b style="color:#1F064F;">London Office:</b> ${escHtml(s.office)}`));
-    parts.push(p(`<b style="color:#1F064F;">Email:</b> <a href="mailto:${escHtml(s.email)}" style="color:#1F064F;">${escHtml(s.email)}</a>`));
-    if(s.web) parts.push(p(`<b style="color:#1F064F;">Web:</b> <a href="https://${escHtml(s.web.replace(/^https?:\/\//,''))}" style="color:#1F064F;">${escHtml(s.web)}</a>`));
-    parts.push(blank());
-    parts.push(legalFooterHtml(FF));
+    parts.push(signatureBlockHtml(sigKey, FF));
   }
 
   return applyFormattingOptions(`<div style="${TXT} line-height:100%;">${parts.join('')}</div>`, 'Quote');
@@ -12043,7 +12064,7 @@ function buildEmailHtml(){
 // is shared with the Quote page fields directly, since it's the same order.
 function buildSupplyEmailHtml(){
   const FF = "font-family:'Calibri Light','Calibri','Segoe UI Light','Segoe UI',Arial,sans-serif;";
-  const TXT = FF + "font-size:12pt; color:#0F2A3F;";
+  const TXT = FF + `font-size:12pt; color:${EMAIL_TEXT_COLOUR};`;
   const heading = (text) => `<p class="email-heading" style="${FF} font-size:12pt; font-weight:bold; margin:0; mso-margin-top-alt:0; mso-margin-bottom-alt:0;">${escHtml(text)}</p>`;
   const LI_STYLE = "margin:0; mso-margin-top-alt:0; mso-margin-bottom-alt:0; line-height:100%;";
   const ul = (items, level) => items.length ? `<ul style="${TXT} margin:0; padding-left:${20+(level||0)*16}pt; mso-margin-top-alt:0; mso-margin-bottom-alt:0;">${items.map(li=>`<li style="${LI_STYLE}">${li}</li>`).join('')}</ul>` : '';
@@ -12153,7 +12174,7 @@ function buildSupplyEmailHtml(){
       parts.push(blank());
     }
     if(brokered){
-      const commissionTableHtml = buildCommissionSummaryTableHtml(true);
+      const commissionTableHtml = buildCommissionSummaryTableHtml(true, false, true);
       if(commissionTableHtml){
         parts.push(heading('Commission summary'));
         parts.push(commissionTableHtml);
@@ -12178,8 +12199,8 @@ function buildSupplyEmailHtml(){
   const supCustomList = getSupCustomNotes();
   if(supNotes.length || supCustomList.length){
     parts.push(heading('Operational notes'));
-    const items = supNotes.map(n=>linkifyNotes(escHtml(n), '#0F2A3F'));
-    supCustomList.forEach(c=>items.push(linkifyNotes(escHtml(c), '#0F2A3F')));
+    const items = supNotes.map(n=>linkifyNotes(escHtml(n), EMAIL_TEXT_COLOUR));
+    supCustomList.forEach(c=>items.push(linkifyNotes(escHtml(c), EMAIL_TEXT_COLOUR)));
     parts.push(notesUl(items));
     parts.push(blank());
   }
@@ -12192,13 +12213,7 @@ function buildSupplyEmailHtml(){
     const s = SIGNATURES[sigKey];
     parts.push(p('Best regards,'));
     parts.push(blank());
-    parts.push(p(`<b style="color:#1F064F; font-size:13pt;">${escHtml(s.name || s.company)}</b>`));
-    if(s.name) parts.push(p(escHtml(s.company)));
-    if(s.mobile) parts.push(p(`<b style="color:#1F064F;">Mob/WhatsApp:</b> ${escHtml(s.mobile)}`));
-    else parts.push(p(`<b style="color:#1F064F;">London Office:</b> ${escHtml(s.office)}`));
-    parts.push(p(`<b style="color:#1F064F;">Email:</b> <a href="mailto:${escHtml(s.email)}" style="color:#1F064F;">${escHtml(s.email)}</a>`));
-    parts.push(blank());
-    parts.push(legalFooterHtml(FF));
+    parts.push(signatureBlockHtml(sigKey, FF));
   }
 
   return applyFormattingOptions(`<div style="${TXT} line-height:100%;">${parts.join('')}</div>`, 'Supply');
@@ -12344,10 +12359,7 @@ function buildSupplyPlainText(){
   const sigKey = getSupSignatureKey();
   if(sigKey !== 'blank'){
     const s = SIGNATURES[sigKey];
-    lines.push('Best regards,', '', s.name || s.company);
-    if(s.name) lines.push(s.company);
-    lines.push(s.mobile ? 'Mob/WhatsApp: ' + s.mobile : 'London Office: ' + s.office, 'Email: ' + s.email);
-    lines.push('', LEGAL_FOOTER);
+    lines.push('Best regards,', '', ...signatureBlockLines(sigKey));
   }
 
   return lines.join('\n');
@@ -12358,7 +12370,7 @@ function buildSupplyPlainText(){
 // Order page. Plain black text, matching the rest of the tool's email style.
 function buildEnquiryEmailHtml(){
   const FF = "font-family:'Calibri Light','Calibri','Segoe UI Light','Segoe UI',Arial,sans-serif;";
-  const TXT = FF + "font-size:12pt; color:#0F2A3F;";
+  const TXT = FF + `font-size:12pt; color:${EMAIL_TEXT_COLOUR};`;
   const p = (html, marginBottom) => `<p style="${TXT} margin:0 0 ${marginBottom||0}pt 0; mso-margin-top-alt:0; mso-margin-bottom-alt:${marginBottom||0}pt;">${html}</p>`;
   const blank = () => `<p style="${TXT} margin:0; mso-margin-top-alt:0; mso-margin-bottom-alt:0; line-height:1;">&nbsp;</p>`;
   const ul = (items) => items.length ? `<ul style="${TXT} margin:0; padding-left:20pt; mso-margin-top-alt:0; mso-margin-bottom-alt:0;">${items.map(li=>`<li style="margin:0; mso-margin-top-alt:0; mso-margin-bottom-alt:0; line-height:100%;">${li}</li>`).join('')}</ul>` : '';
@@ -12438,13 +12450,7 @@ function buildEnquiryEmailHtml(){
     const s = SIGNATURES[sigKey];
     parts.push(p('Best regards,'));
     parts.push(blank());
-    parts.push(p(`<b style="color:#1F064F; font-size:13pt;">${escHtml(s.name || s.company)}</b>`));
-    if(s.name) parts.push(p(escHtml(s.company)));
-    if(s.mobile) parts.push(p(`<b style="color:#1F064F;">Mob/WhatsApp:</b> ${escHtml(s.mobile)}`));
-    else parts.push(p(`<b style="color:#1F064F;">London Office:</b> ${escHtml(s.office)}`));
-    parts.push(p(`<b style="color:#1F064F;">Email:</b> <a href="mailto:${escHtml(s.email)}" style="color:#1F064F;">${escHtml(s.email)}</a>`));
-    parts.push(blank());
-    parts.push(legalFooterHtml(FF));
+    parts.push(signatureBlockHtml(sigKey, FF));
   }
 
   return applyFormattingOptions(`<div style="${TXT} line-height:100%;">${parts.join('')}</div>`, 'Enquire');
@@ -12487,10 +12493,7 @@ function buildEnquiryPlainText(){
   const sigKey = getEnqSignatureKey();
   if(sigKey !== 'blank'){
     const s = SIGNATURES[sigKey];
-    lines.push('Best regards,', '', s.name || s.company);
-    if(s.name) lines.push(s.company);
-    lines.push(s.mobile ? 'Mob/WhatsApp: ' + s.mobile : 'London Office: ' + s.office, 'Email: ' + s.email);
-    lines.push('', LEGAL_FOOTER);
+    lines.push('Best regards,', '', ...signatureBlockLines(sigKey));
   }
   return lines.join('\n');
 }
@@ -12582,7 +12585,7 @@ function renderSupply(){
 // same exception used everywhere else.
 function buildCustomerEmailHtml(){
   const FF = "font-family:'Calibri Light','Calibri','Segoe UI Light','Segoe UI',Arial,sans-serif;";
-  const TXT = FF + "font-size:12pt; color:#0F2A3F;";
+  const TXT = FF + `font-size:12pt; color:${EMAIL_TEXT_COLOUR};`;
   const heading = (text) => `<p class="email-heading" style="${FF} font-size:12pt; font-weight:bold; margin:0; mso-margin-top-alt:0; mso-margin-bottom-alt:0;">${escHtml(text)}</p>`;
   const LI_STYLE = "margin:0; mso-margin-top-alt:0; mso-margin-bottom-alt:0; line-height:100%;";
   const ul = (items, level) => items.length ? `<ul style="${TXT} margin:0; padding-left:${20+(level||0)*16}pt; mso-margin-top-alt:0; mso-margin-bottom-alt:0;">${items.map(li=>`<li style="${LI_STYLE}">${li}</li>`).join('')}</ul>` : '';
@@ -12717,7 +12720,7 @@ function buildCustomerEmailHtml(){
   const custNotes = getCustCheckedNotes();
   if(custNotes.length){
     parts.push(heading('Operational notes'));
-    parts.push(notesUl(custNotes.map(n=>linkifyNotes(escHtml(n), '#0F2A3F'))));
+    parts.push(notesUl(custNotes.map(n=>linkifyNotes(escHtml(n), EMAIL_TEXT_COLOUR))));
     parts.push(blank());
   }
 
@@ -12736,13 +12739,7 @@ function buildCustomerEmailHtml(){
     const s = SIGNATURES[sigKey];
     parts.push(p('Best regards,'));
     parts.push(blank());
-    parts.push(p(`<b style="color:#1F064F; font-size:13pt;">${escHtml(s.name || s.company)}</b>`));
-    if(s.name) parts.push(p(escHtml(s.company)));
-    if(s.mobile) parts.push(p(`<b style="color:#1F064F;">Mob/WhatsApp:</b> ${escHtml(s.mobile)}`));
-    else parts.push(p(`<b style="color:#1F064F;">London Office:</b> ${escHtml(s.office)}`));
-    parts.push(p(`<b style="color:#1F064F;">Email:</b> <a href="mailto:${escHtml(s.email)}" style="color:#1F064F;">${escHtml(s.email)}</a>`));
-    parts.push(blank());
-    parts.push(legalFooterHtml(FF));
+    parts.push(signatureBlockHtml(sigKey, FF));
   }
 
   return applyFormattingOptions(`<div style="${TXT} line-height:100%;">${parts.join('')}</div>`, 'Customer');
@@ -12885,10 +12882,7 @@ function buildCustomerPlainText(){
   const sigKey = getCustSignatureKey();
   if(sigKey !== 'blank'){
     const s = SIGNATURES[sigKey];
-    lines.push('Best regards,', '', s.name || s.company);
-    if(s.name) lines.push(s.company);
-    lines.push(s.mobile ? 'Mob/WhatsApp: ' + s.mobile : 'London Office: ' + s.office, 'Email: ' + s.email);
-    lines.push('', LEGAL_FOOTER);
+    lines.push('Best regards,', '', ...signatureBlockLines(sigKey));
   }
 
   return lines.join('\n');
