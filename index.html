@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Private business system: never list it in search engines (19 Dec 2026). -->
+<meta name="robots" content="noindex, nofollow">
 <title>Trade System — Revolution Fuel</title>
 <!-- Enables "Add to Home Screen" on Android (and iOS, via the two lines
      below) to create a proper app-like icon that opens in its own window
@@ -2629,7 +2631,11 @@ async function loadReleaseNotes(){
 let msalInstance = null;
 let graphAccount = null;
 const GRAPH_SCOPES = ['Mail.ReadWrite', 'User.Read', 'offline_access'];
-const GRAPH_REDIRECT_URI = 'https://revolutionfuel.github.io/TradeSystem/';
+// The page's own folder address (19 Dec 2026), so Outlook sign-in works at
+// whichever address the app is opened from: https://trade.revolutionfuel.com/
+// or https://revolutionfuel.github.io/TradeSystem/. Each must be registered as
+// an SPA redirect URI on the Entra app, exactly as written here.
+const GRAPH_REDIRECT_URI = location.origin + location.pathname.replace(/[^/]*$/, '');
 
 async function initGraphAuth(){
   if(typeof msal === 'undefined'){ console.warn('TS: MSAL library failed to load — Outlook connect unavailable'); return; }
@@ -18992,7 +18998,16 @@ async function checkSystemAlerts(){
   initGraphAuth(); // not awaited — Outlook connect state has no bearing on the main app's own startup
   // Skip restoring the last view/order if the person has already moved on
   // (switched tab, opened an order, pressed New order) while startup ran.
-  const skipRestore = userNavigatedDuringStartup || orderLoadSeq !== 0;
+  // A link to one order (?order=<id>, e.g. from the daily digest email)
+  // opens that order instead of the last view (19 Dec 2026). The address is
+  // tidied straight away so Refresh doesn't reopen it.
+  let linkedOrderId = null;
+  try{
+    const q = new URLSearchParams(location.search);
+    if(isRealUuid(q.get('order'))) linkedOrderId = q.get('order');
+    if(q.has('order')) history.replaceState(history.state, '', location.pathname + location.hash);
+  }catch(e){ /* fine */ }
+  const skipRestore = userNavigatedDuringStartup || orderLoadSeq !== 0 || !!linkedOrderId;
   startupRestoring = true;
   if(!skipRestore) try{
     const lastItemDetail = localStorage.getItem('ts-last-item-detail');
@@ -19025,6 +19040,7 @@ async function checkSystemAlerts(){
   appStartupComplete = true;
   navStart();
   loadDashboardData(ordersP || undefined);
+  if(linkedOrderId && orderLoadSeq === 0) openOrderFromDashboard(linkedOrderId);
 })();
 </script>
 <script>

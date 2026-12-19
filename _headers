@@ -1,0 +1,8 @@
+# Response headers for https://trade.revolutionfuel.com (Cloudflare Workers
+# Static Assets reads this file; it is not served itself). GitHub Pages
+# ignores it.
+/*
+  X-Robots-Tag: noindex, nofollow
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN

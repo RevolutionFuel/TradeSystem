@@ -1,0 +1,15 @@
+# Files in this repository that must not be served as part of the website
+# (Cloudflare Workers Static Assets; same format as .gitignore).
+.git
+.git/**
+.github
+.assetsignore
+.gitignore
+wrangler.jsonc
+README.md
+ais-listener
+ais-listener/**
+**/__pycache__
+*.pyc
+*.py
+node_modules
