@@ -237,6 +237,7 @@
   #dashboardFilterBar{display:flex; flex-wrap:wrap; align-items:center; gap:8px;}
   #dashboardFilterBar select{width:auto; margin:0;}
   #dashboardFilterBar .dash-sort-select{min-width:0;}
+  #dashboardFilterBar .dash-export{margin-left:auto; font-weight:600;}
   @media (max-width:640px){ #dashboardFilterBar #dashboardFilterSelect{width:100%;} #dashboardFilterBar .dash-sort-select{flex:1 1 auto; width:auto;} }
   /* Manage > Orders | Summary (19 Dec 2026) */
   .manage-tabs{display:flex; gap:4px; background:rgba(255,255,255,0.12); padding:3px; border-radius:8px; margin:0 auto 0 18px;}
@@ -6470,7 +6471,8 @@ function renderDashboardFilterBar(){
     `oninput="onDashboardSearchInput(this.value)" onkeydown="if(event.key==='Escape'){ event.preventDefault(); clearDashboardSearch(); }">`;
   bar.innerHTML = searchHtml + `<select id="dashboardFilterSelect" onchange="setDashboardFilter(this.value)">` +
     DASHBOARD_FILTERS.map(f=>`<option value="${f.key}" ${f.key===dashboardActiveFilter?'selected':''}>${escHtml(f.label)}</option>`).join('') +
-    `</select>` + sortHtml;
+    `</select>` + sortHtml +
+    `<button type="button" class="dash-sort-dir dash-export" title="Download the list on screen as a spreadsheet (CSV)" onclick="exportDashboardCsv()">Export</button>`;
 }
 function setDashboardFilter(key){
   dashboardActiveFilter = key;
@@ -6612,6 +6614,56 @@ function dashboardHomeHtml(){
     section('Upcoming Deliveries', 'orange', isUpcomingDeliveryRow, 'Nothing booked for delivery right now.', 'upcoming_deliveries') +
     section('Unbilled Orders', 'green', isDeliveredUnbilledRow, 'No unbilled orders right now.', 'unbilled_orders') +
     section('Past Orders (30 days)', 'black', isPastOrderRow, 'No orders delivered in the last 30 days.', 'all_orders');
+}
+/* ============ EXPORT THE LIST ON SCREEN (X2, 20 Dec 2026) ============
+   The Export button beside the dashboard's menus downloads exactly what the
+   list shows - search results, the chosen list, or the dashboard's sections
+   (with a Section column) - in the same order, as a CSV file that opens in
+   Excel or Numbers. Amounts are plain numbers in their own currency; dates
+   are YYYY-MM-DD. */
+function dashboardRowsOnScreen(){
+  const words = dashboardSearchWords();
+  if(words.length) return { label: 'search', rows: sortDashboardRows(dashboardSearchRows(words)).map(r => ({ r })) };
+  if(dashboardActiveFilter === 'home'){
+    const out = [];
+    [['Open Enquiries', isOpenEnquiryRow], ['Upcoming Deliveries', isUpcomingDeliveryRow], ['Unbilled Orders', isDeliveredUnbilledRow], ['Past Orders (30 days)', isPastOrderRow]]
+      .forEach(([section, test]) => sortDashboardRows(dashboardRows.filter(test)).forEach(r => out.push({ r, section })));
+    return { label: 'dashboard', rows: out };
+  }
+  const filterDef = DASHBOARD_FILTERS.find(f => f.key === dashboardActiveFilter) || DASHBOARD_FILTERS[1];
+  return { label: filterDef.key.replace(/_/g, '-'), rows: sortDashboardRows(dashboardRows.filter(filterDef.test)).map(r => ({ r })) };
+}
+function csvCell(v){
+  if(v === null || v === undefined) return '';
+  if(typeof v === 'number') return Number.isFinite(v) ? String(v) : '';
+  let t = String(v);
+  if(/^[=+@\t\r]/.test(t)) t = "'" + t; // never let a spreadsheet read a name as a formula
+  return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
+function exportDashboardCsv(){
+  const { label, rows } = dashboardRowsOnScreen();
+  const withSection = rows.some(x => x.section);
+  // Up to 6 decimals: keeps a stored 18749.775, drops float noise like 14194.519999999999
+  const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) ? null : Number(Number(v).toFixed(6));
+  const day = v => v ? String(v).slice(0, 10) : '';
+  const head = (withSection ? ['Section'] : []).concat(['Order number', 'Quote ref', 'Status', 'Broker', 'Vessel', 'Port', 'Customer', 'Supplier',
+    'ETA', 'Delivery date', 'Volume (litres)', 'Sale currency', 'Sale total', 'Purchase currency', 'Purchase total', 'Gross profit', 'Customer paid', 'Supplier paid', 'Cancellation reason', 'Created']);
+  const lines = [head.map(csvCell).join(',')];
+  rows.forEach(({ r, section }) => {
+    const gp = dashboardGp(r);
+    const cells = (withSection ? [section] : []).concat([r.orderNumber || '', r.quoteRef || '', statusEnumToLabel(r.status), r.broker || '', r.vesselName || '', r.portName || '',
+      r.customerName || '', r.supplierName || '', day(r.eta), day(r.deliveryDate), num(r.totalVolumeLitres), r.salesCurrency || '', num(r.salesTotal),
+      r.purchaseCurrency || '', num(r.purchaseTotal), gp === null ? null : Math.round(gp * 100) / 100, day(r.receivedDate), day(r.paidDate),
+      r.status === 'cancelled' ? (r.cancelReason || '') : '', day(r.createdAt)]);
+    lines.push(cells.map(csvCell).join(','));
+  });
+  const blob = new Blob(['\ufeff' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `trade-system-${label}-${dashboardTodayIso()}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return lines.length - 1;
 }
 /* ============ MANAGE > SUMMARY (19 Dec 2026) ============
    Number of deals, turnover and gross profit by month and year, in pounds.

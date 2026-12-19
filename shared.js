@@ -388,6 +388,7 @@
       salesTotal: o.sales_total, salesCurrency: o.sales_currency,
       purchaseTotal: o.purchase_total, purchaseCurrency: o.purchase_currency,
       invoiceNumber: o.invoice_number, paidDate: o.paid_date, receivedDate: o.received_date,
+      totalVolumeLitres: o.total_volume_litres,
       updatedAt: o.updated_at, createdAt: o.created_at
     }));
   }
