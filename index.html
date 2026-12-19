@@ -337,6 +337,15 @@
   .order-submenu button{background:transparent; border:none; padding:11px 18px 10px; font-family:var(--disp); font-size:12.5px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:rgba(255,255,255,0.6); cursor:pointer; border-bottom:3px solid transparent; margin-bottom:-2px; text-shadow:0 1px 3px rgba(0,0,0,0.35);}
   .order-submenu button:hover{color:rgba(255,255,255,0.85);}
   .order-submenu button.active{color:#F7BF4A; border-bottom-color:#F7BF4A;}
+  /* Deal progress (19 Dec 2026): a tick on each tab whose stage is done, and
+     one button at the right-hand end of the bar for the next stage - always
+     in view, since the bar stays at the top while the page scrolls. */
+  .order-submenu button.stage-done::before{content:'\2713'; display:inline-block; margin-right:6px; color:#7FD3A3; font-weight:800;}
+  .order-submenu button.stage-next{margin:0 0 6px auto; align-self:center; padding:7px 14px; border:1px solid #F7BF4A; border-radius:6px; color:#F7BF4A; background:rgba(247,191,74,0.08); font-size:11.5px; text-shadow:none; white-space:nowrap;}
+  .order-submenu button.stage-next:hover{background:#F7BF4A; color:#0A1A3A;}
+  @media (max-width:640px){
+    .order-submenu button.stage-next{position:sticky; right:0; margin:4px 0 4px auto; padding:5px 10px; font-size:10.5px; background:#0F2346; box-shadow:-12px 0 10px rgba(10,26,58,0.94);}
+  }
   .order-page{display:none;}
   .order-page.active{display:block;}
   .placeholder-page{max-width:480px; margin:60px auto; text-align:center; background:var(--panel); border:1px dashed var(--line); border-radius:12px; padding:40px 32px;}
@@ -843,6 +852,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
       <button id="pageTabSupply" onclick="switchOrderPage('supply')">NOMINATE</button>
       <button id="pageTabCustomer" onclick="switchOrderPage('customer')">CONFIRM</button>
       <button id="pageTabInvoice" onclick="switchOrderPage('invoice')">INVOICE</button>
+      <button id="stageNextBtn" class="stage-next" type="button" onclick="goToNextStage()" style="display:none"></button>
     </div>
 
     <!-- Sits below the Summary/Details/Enquire/etc. sub-menu above, and only
@@ -11605,6 +11615,7 @@ function productBlockText(b, htmlMode, compact){
 // until at least one of them does, so a brand-new order doesn't show an
 // empty bar.
 function renderTradeSummaryBar(){
+  updateStageProgress(); // the tab ticks follow the same changes as the order bar
   const el = document.getElementById('tradeSummaryBar');
   if(!el) return;
   const orderNum = fv('orderNumberSupply') || fv('orderNumberCustomer') || fv('orderNumberInvoice') || '';
@@ -13608,7 +13619,86 @@ function switchOrderPage(page){
   // up without a refresh. Resetting to the top on every page switch avoids
   // that regardless of which page it's switching to or from.
   window.scrollTo(0, 0);
+  updateStageProgress();
   navRecord();
+}
+/* ============ DEAL PROGRESS ON THE TABS (19 Dec 2026) ============
+   Each deal tab shows a tick once its stage is done, and the tab bar ends
+   with one button that goes to the next stage. A stage counts as done when:
+   - Details: vessel, port, ETA and a quantity for every product are filled
+     in - the same checks as the "Missing information" box;
+   - Enquire, Quote, Nominate, Confirm, Invoice: that document has gone out
+     (the automatic status flags, set by Draft in Outlook / Copy / PDF), or
+     the status has been set by hand to that stage.
+   Nothing is stored - it's worked out from the open order every time the
+   order bar is redrawn (render(), status changes) or the tab changes.
+   On Summary the button reads "Continue" and goes to the stage after the
+   furthest one done (hidden once Invoice is done, or on a cancelled deal);
+   on the other tabs it reads "Next" and goes to the following tab.
+   Kept in functions, not top-level constants, so an early call can never
+   reach them before they're defined. */
+function dealStages(){
+  return [
+    {page:'order',    tab:'Details',  done:'Details complete'},
+    {page:'enquire',  tab:'Enquire',  done:'Enquiry sent',               flag:'awaitingPrices'},
+    {page:'quote',    tab:'Quote',    done:'Quote sent',                 flag:'quoted'},
+    {page:'supply',   tab:'Nominate', done:'Supplier confirmation sent', flag:'supplierConfirmed'},
+    {page:'customer', tab:'Confirm',  done:'Customer confirmation sent', flag:'customerConfirmed'},
+    {page:'invoice',  tab:'Invoice',  done:'Invoice sent',               flag:'invoiced'}
+  ];
+}
+// A status set by hand counts for the stage it names (and nothing earlier -
+// e.g. an order marked Invoiced by hand doesn't claim its quote was sent).
+function stageFlagsFromManualStatus(){
+  const map = {
+    'Awaiting Prices':['awaitingPrices'], 'Quoted':['quoted'],
+    'Supplier Confirmed':['supplierConfirmed'], 'Customer Confirmed':['customerConfirmed'],
+    'Fully Confirmed':['supplierConfirmed','customerConfirmed'],
+    'Invoiced':['invoiced'], 'Customer Paid':['invoiced'], 'Supplier Paid':['invoiced'], 'Fully Settled':['invoiced']
+  };
+  return (manualStatusOverride && map[manualStatusOverride]) || [];
+}
+function stageIsDone(stage){
+  if(stage.page === 'order') return getMissingDataWarnings('enquire').length === 0;
+  return !!orderStatusFlags[stage.flag] || stageFlagsFromManualStatus().includes(stage.flag);
+}
+function updateStageProgress(){
+  const nextBtn = document.getElementById('stageNextBtn');
+  if(!nextBtn) return;
+  const stages = dealStages();
+  let lastDone = -1;
+  stages.forEach((s, i) => {
+    let done = false;
+    try{ done = stageIsDone(s); }catch(e){ /* a half-loaded order - show it as not done */ }
+    if(done) lastDone = i;
+    const tab = document.getElementById('pageTab' + cap(s.page));
+    if(!tab) return;
+    tab.classList.toggle('stage-done', done);
+    if(done){ tab.title = s.done; tab.setAttribute('aria-label', s.tab + ': ' + s.done.toLowerCase()); }
+    else { tab.removeAttribute('title'); tab.removeAttribute('aria-label'); }
+  });
+  const activeTab = document.querySelector('#viewBuild .order-submenu button.active');
+  const activePage = activeTab ? activeTab.id.replace('pageTab', '').toLowerCase() : 'summary';
+  let target = null, label = 'Next';
+  if(activePage === 'summary'){
+    const status = getOrderStatus();
+    if(status !== 'Cancelled' && status !== 'Dead'){ target = stages[lastDone + 1] || null; label = 'Continue'; }
+  } else {
+    const i = stages.findIndex(s => s.page === activePage);
+    target = i >= 0 ? (stages[i + 1] || null) : null;
+  }
+  if(target){
+    nextBtn.textContent = label + ': ' + target.tab + ' \u2192';
+    nextBtn.dataset.page = target.page;
+    nextBtn.style.display = '';
+  } else {
+    nextBtn.style.display = 'none';
+    delete nextBtn.dataset.page;
+  }
+}
+function goToNextStage(){
+  const page = document.getElementById('stageNextBtn')?.dataset.page;
+  if(page) switchOrderPage(page);
 }
 function switchMgmt(which){
   ['vessels','registeredowners','suppliers','agents','ports','countries','islands','regions','products','notes'].forEach(w=>{
