@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- Private business system: never list it in search engines (19 Dec 2026). -->
 <meta name="robots" content="noindex, nofollow">
+<!-- Open the connection to the database in Paris while this page is still
+     downloading (19 Dec 2026): from Australia each new secure connection
+     costs two or three round trips, so this saves the best part of a second. -->
+<link rel="preconnect" href="https://dxaajzdolalessivlseg.supabase.co" crossorigin>
+<link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
 <title>Trade System — Revolution Fuel</title>
 <!-- Enables "Add to Home Screen" on Android (and iOS, via the two lines
      below) to create a proper app-like icon that opens in its own window
@@ -28,7 +33,8 @@
 <!-- Supabase client + shared auth/offline-cache module (hosted centrally; update
      once and every app file that includes these two lines picks up the change) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="https://dxaajzdolalessivlseg.supabase.co/functions/v1/shared-js"></script>
+<!-- Shared data layer, served with this page (19 Dec 2026; was the Paris shared-js edge function). -->
+<script src="shared.js"></script>
 <!-- MSAL.js: powers the "Connect Outlook" button and, eventually, drafting
      emails straight into Outlook via Microsoft Graph. Pinned to the 3.x LTS
      release — the official Microsoft CDN only ever shipped up to v2 and has
@@ -3928,6 +3934,7 @@ async function init(){
     }catch(e){ console.warn('TS: could not fetch current user email for signature defaults', e); }
   })();
   const quoteRefP = generateQuoteReference();
+  const placesP = startPlaceFetches();
   [VESSELS, PRODUCTS, NOTES, SUPPLY_NOTES, CONDITIONS_OF_SALE, REGISTERED_OWNERS, SUPPLIERS, AGENTS] = await Promise.all([
     loadList('ql-vessels', VESSELS_SEED),
     loadList('ql-products', PRODUCTS_SEED),
@@ -3937,7 +3944,7 @@ async function init(){
     loadList('ql-registered-owners', REGISTERED_OWNERS_SEED),
     loadList('ql-suppliers', SUPPLIERS_SEED),
     loadList('ql-agents', []),
-    (async () => { PORTS = await loadList('ql-ports', PORTS_SEED); await loadPlaces(); })(),
+    (async () => { PORTS = await loadList('ql-ports', PORTS_SEED); await loadPlaces(placesP); })(),
     loadSupplierSupplyCountries(),
     loadOrgAddressExtras(),
     userEmailP
@@ -5390,6 +5397,14 @@ async function refreshOrderFromRecords(){
     const t = orderLoadSeq;
     const vesselId = (selectedVessel && isRealUuid(selectedVessel.id) && selectedVessel.id) || currentVesselAndOwnerIds().vesselId;
     let ownerOrgId = null;
+    // Contacts are fetched at the same time as the vessel row (19 Dec 2026):
+    // the supplier's always, and the vessel's for the owner the order shows
+    // now - fetched again below only if the vessel's owner has changed. Saves
+    // up to two round trips to Paris each time documents are generated.
+    const supIdEarly = currentSupplierIdForPage('enquire');
+    const supContactsP = (supIdEarly && window.TS.fetchContacts) ? window.TS.fetchContacts(null, supIdEarly).catch(() => null) : null;
+    const ownerGuess = (currentVesselAndOwnerIds().ownerId && isRealUuid(currentVesselAndOwnerIds().ownerId)) ? currentVesselAndOwnerIds().ownerId : null;
+    const vesselContactsP = (vesselId && isRealUuid(vesselId) && window.TS.fetchContacts) ? window.TS.fetchContacts(vesselId, ownerGuess).catch(() => null) : null;
     if(vesselId && isRealUuid(vesselId)){
       const { data: v, error } = await window.TS.getClient().from('vessels')
         .select('id, imo, flag, fitting, customer_org_id, organizations(name)').eq('id', vesselId).single();
@@ -5412,7 +5427,8 @@ async function refreshOrderFromRecords(){
         });
       }
       if(window.TS.fetchContacts && (vesselId || ownerOrgId)){
-        const res = await window.TS.fetchContacts(vesselId, ownerOrgId);
+        let res = (vesselContactsP && (ownerOrgId || null) === ownerGuess) ? await vesselContactsP : null;
+        if(!res) res = await window.TS.fetchContacts(vesselId, ownerOrgId);
         if(t !== orderLoadSeq) return changed;
         const cands = [...(res.vesselContacts || []), ...(res.orgContacts || [])];
         let cc = false;
@@ -5423,7 +5439,7 @@ async function refreshOrderFromRecords(){
     }
     const supId = currentSupplierIdForPage('enquire');
     if(supId && window.TS.fetchContacts){
-      const res = await window.TS.fetchContacts(null, supId);
+      const res = (supId === supIdEarly && supContactsP && await supContactsP) || await window.TS.fetchContacts(null, supId);
       if(t !== orderLoadSeq) return changed;
       const cands = res.orgContacts || [];
       let sc = refreshPickedContactsForPage('enquire', cands);
@@ -6339,15 +6355,16 @@ function setDashboardSortField(field){
 function dashboardSortArrow(field){
   return dashboardSort.field === field ? (dashboardSort.dir === 1 ? ' \u25b2' : ' \u25bc') : '';
 }
-async function loadDashboardData(prefetched){
+async function loadDashboardData(prefetched, prefetchedExtras){
   const container = document.getElementById('dashboardListContainer');
   renderDashboardFilterBar();
   if(!window.TS || !window.TS.listOrders){
     container.innerHTML = '<div class="hint">Needs the database connection \u2014 not available right now.</div>';
     return;
   }
-  container.innerHTML = '<div class="hint">Loading...</div>';
-  const extrasP = fetchDashboardExtras();
+  // Keep lists already on screen while they refresh, rather than blanking them.
+  if(!container.querySelector('.dash-section')) container.innerHTML = '<div class="hint">Loading...</div>';
+  const extrasP = prefetchedExtras || fetchDashboardExtras();
   try{
     dashboardRows = await (prefetched || window.TS.listOrders());
     const extras = await extrasP;
@@ -17433,8 +17450,9 @@ async function fetchPlaceRows(table, columns, cacheKey){
   return rows;
 }
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, {sensitivity:'base'});
-async function loadCountries(){
-  let rows = await fetchPlaceRows('countries', 'id, name, slug, iso2, aliases, notes, product_ids, delivery_methods, tax_types, tax_guidance, tax_guidance_updated_at, tax_guidance_updated_by, default_currency, fallback_country_id, public_hidden, public_hidden_reason, public_hidden_at, public_hidden_by, main_image_path', 'ts-countries-cache');
+function fetchCountryRows(){ return fetchPlaceRows('countries', 'id, name, slug, iso2, aliases, notes, product_ids, delivery_methods, tax_types, tax_guidance, tax_guidance_updated_at, tax_guidance_updated_by, default_currency, fallback_country_id, public_hidden, public_hidden_reason, public_hidden_at, public_hidden_by, main_image_path', 'ts-countries-cache'); }
+async function loadCountries(rowsP){
+  let rows = await (rowsP || fetchCountryRows());
   if(!rows){
     const names = Array.from(new Set((PORTS || []).map(p => (p.country || '').trim()).filter(Boolean)));
     rows = names.map(n => ({ id: '', name: n, slug: '', iso2: '', aliases: [], notes: '' }));
@@ -17471,9 +17489,10 @@ async function loadIslands(rowsPromise){
 }
 // shared-js's fetchPorts doesn't return the web address, so it's fetched
 // here and merged onto PORTS by id.
-async function loadPortSlugs(){
+function fetchPortSlugRows(){ return fetchPlaceRows('ports', 'id, name, slug, public_visibility, public_hidden_reason, public_hidden_at, public_hidden_by, ' + PLACE_SUPPLY_COLUMNS, 'ts-port-slugs-cache'); }
+async function loadPortSlugs(rowsP){
   // ...and the port's own products / delivery methods / tax fields, likewise.
-  const rows = await fetchPlaceRows('ports', 'id, name, slug, public_visibility, public_hidden_reason, public_hidden_at, public_hidden_by, ' + PLACE_SUPPLY_COLUMNS, 'ts-port-slugs-cache') || [];
+  const rows = await (rowsP || fetchPortSlugRows()) || [];
   const map = new Map(rows.map(r => [r.id, r]));
   (PORTS || []).forEach(p => {
     const r = map.get(p.id); if(!r) return;
@@ -17483,12 +17502,20 @@ async function loadPortSlugs(){
     p.publicHiddenReason = r.public_hidden_reason || ''; p.publicHiddenAt = r.public_hidden_at || ''; p.publicHiddenBy = r.public_hidden_by || '';
   });
 }
-async function loadPlaces(){
-  // Islands are fetched alongside countries but mapped once countries are
-  // in, since each island's country name comes from COUNTRIES.
-  const islandRowsP = fetchPlaceRows('islands', 'id, name, slug, country_id, aliases, notes, main_image_path, ' + PLACE_SUPPLY_COLUMNS, 'ts-islands-cache');
-  await Promise.all([loadCountries(), loadPortSlugs(), loadRegions()]);
-  await loadIslands(islandRowsP);
+// Starts all four place fetches at once. At start-up this runs alongside the
+// other lists (19 Dec 2026), not after PORTS has arrived: only the mapping
+// below needs PORTS, the fetches don't, and from Australia each extra wave
+// of requests to Paris costs a full round trip.
+function startPlaceFetches(){
+  return { countries: fetchCountryRows(), portSlugs: fetchPortSlugRows(), regions: fetchRegionRows(),
+    islands: fetchPlaceRows('islands', 'id, name, slug, country_id, aliases, notes, main_image_path, ' + PLACE_SUPPLY_COLUMNS, 'ts-islands-cache') };
+}
+async function loadPlaces(prefetched){
+  // Islands are mapped once countries are in, since each island's country
+  // name comes from COUNTRIES.
+  const f = prefetched || startPlaceFetches();
+  await Promise.all([loadCountries(f.countries), loadPortSlugs(f.portSlugs), loadRegions(f.regions)]);
+  await loadIslands(f.islands);
 }
 // Finds a record by its proper name or any of its other names.
 function placeForName(list, name, extraMatch){
@@ -17645,8 +17672,9 @@ function parseAliases(text){ return (text || '').split(',').map(x => x.trim()).f
 // filed under the proper region, an unknown name creates a new one, and a
 // rename is pushed onto the ports (the old name kept as another name). A
 // region can span countries, so it has no country of its own.
-async function loadRegions(){
-  const rows = await fetchPlaceRows('local_regions', 'id, name, slug, aliases, notes, main_image_path, ' + PLACE_SUPPLY_COLUMNS, 'ts-local-regions-cache') || [];
+function fetchRegionRows(){ return fetchPlaceRows('local_regions', 'id, name, slug, aliases, notes, main_image_path, ' + PLACE_SUPPLY_COLUMNS, 'ts-local-regions-cache'); }
+async function loadRegions(rowsP){
+  const rows = await (rowsP || fetchRegionRows()) || [];
   LOCAL_REGIONS = rows.map(r => ({ id: r.id, name: r.name, slug: r.slug || '', aliases: r.aliases || [],
     aliasesText: (r.aliases || []).join(', '), notes: r.notes || '', ...placeSupplyFromRow(r), mainImagePath: r.main_image_path || '', _savedName: r.name, _savedSlug: r.slug || '' })).sort(byName);
 }
@@ -18991,6 +19019,17 @@ async function checkSystemAlerts(){
   const prefsP = (window.TS && window.TS.fetchUserPreferences) ? window.TS.fetchUserPreferences().catch(e => { console.warn('TS: fetchUserPreferences failed', e); return null; }) : null;
   const ordersP = (window.TS && window.TS.listOrders) ? window.TS.listOrders() : null;
   if(ordersP) ordersP.catch(() => {}); // reported by loadDashboardData
+  // The dashboard's extra columns are fetched alongside the list, and the
+  // Manage lists are drawn as soon as both arrive, without waiting for the
+  // rest of start-up (vessels, ports, places...) - 19 Dec 2026, so the app
+  // is usable sooner from Australia. The final loadDashboardData() below
+  // reuses the same two answers, so nothing is fetched twice.
+  const extrasP = ordersP ? fetchDashboardExtras() : null;
+  if(ordersP) Promise.all([ordersP, extrasP]).then(() => {
+    let linked = false;
+    try{ linked = new URLSearchParams(location.search).has('order'); }catch(e){ /* fine */ }
+    if(!appStartupComplete && !userNavigatedDuringStartup && !linked && document.getElementById('viewDashboard').classList.contains('active')) loadDashboardData(ordersP, extrasP);
+  }, () => {});
   await Promise.all([loadReleaseNotes(), init()]); // init() must finish (including building the signature radio groups) before restoring saved preferences onto them
   document.getElementById('versionBadge').textContent = 'v' + currentVersion();
   await loadFormattingPrefs(prefsP || undefined);
@@ -19039,7 +19078,7 @@ async function checkSystemAlerts(){
   startupRestoring = false;
   appStartupComplete = true;
   navStart();
-  loadDashboardData(ordersP || undefined);
+  loadDashboardData(ordersP || undefined, extrasP || undefined);
   if(linkedOrderId && orderLoadSeq === 0) openOrderFromDashboard(linkedOrderId);
 })();
 </script>
