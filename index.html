@@ -1075,7 +1075,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
         <div class="panel">
           <div class="panel-head">
             <h2>Enquiry details</h2>
-            <button class="btn-ghost btn-sm" onclick="clearEnquiryFields()" title="Clears this page only — greeting, checkboxes, and signature. Vessel, port, ETA, and products are set on the Order page.">Clear form</button>
+            <button class="btn-ghost btn-sm" onclick="clearEnquiryFields()" title="Clears this page only — greeting, checkboxes, and signature. Vessel, port, ETA, and products are set on the Details page.">Clear form</button>
           </div>
           <div class="panel-body scroll-col" id="enquireFormCol">
             <!-- Multi-port orders: the Details page's delivery + products
@@ -1196,7 +1196,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
         </div>
 
       </div>
-      <div class="footer-note">Sent to the supplier before pricing is agreed — vessel, port, ETA, and products come from the Order page. Selling prices are set afterward on the Quote page.</div>
+      <div class="footer-note">Sent to the supplier before pricing is agreed — vessel, port, ETA, and products come from the Details page. Selling prices are set afterward on the Quote page.</div>
     </div>
 
     <div class="order-page" id="orderPageQuote">
@@ -1265,7 +1265,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
             <fieldset>
               <legend>Products &amp; pricing<span class="opt-suffix"></span></legend>
               <div id="productBlocksQuote"></div>
-              <div class="hint" style="margin-top:8px;">To add, remove, or change products, quantities, or specs, go to the <b>Order</b> page — this page is for pricing only.</div>
+              <div class="hint" style="margin-top:8px;">To add, remove, or change products, quantities, or specs, go to the <b>Details</b> page — this page is for pricing only.</div>
               <div class="field" style="margin-top:14px;">
                 <label for="taxStatus">Tax status <span style="font-weight:400; color:var(--ink-soft);">(optional)</span></label>
                 <select id="taxStatus" onchange="onTaxStatusChange()">
@@ -1429,7 +1429,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
       </div>
 
     </div>
-    <div class="footer-note">Your quote details, vessel list and product list stay in this browser only — nothing is sent anywhere.</div>
+    <div class="footer-note">Sent to the customer with your selling prices — vessel, port, ETA, and products come from the Details page. Buying prices are set on the Nominate page.</div>
     </div>
 
     <div class="order-page" id="orderPageSupply">
@@ -1483,7 +1483,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
                   <div id="perProductSupplierList"></div>
                   <datalist id="supplierDatalist"></datalist>
                 </div>
-                <div class="hint">Vessel, port, ETA and product/spec details are shared with the Order page — set those there first.</div>
+                <div class="hint">Vessel, port, ETA and product/spec details are shared with the Details page — set those there first.</div>
               </fieldset>
 
               <fieldset id="supplierViewFieldset" style="display:none;">
@@ -1508,7 +1508,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
               <fieldset>
                 <legend>Products &amp; purchase pricing<span class="opt-suffix"></span></legend>
                 <div id="productBlocksSupply"></div>
-                <div class="hint" style="margin-top:8px;">Purchase prices are used only on this Supply Confirmation (never shown on the Quote, Customer Confirmation, or Invoice). To add, remove, or change products, quantities, or specs, go to the <b>Order</b> page.</div>
+                <div class="hint" style="margin-top:8px;">Purchase prices are used only on this Supply Confirmation (never shown on the Quote, Customer Confirmation, or Invoice). To add, remove, or change products, quantities, or specs, go to the <b>Details</b> page.</div>
               </fieldset>
 
               <fieldset>
@@ -1682,7 +1682,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
               <fieldset>
                 <legend>Products &amp; selling pricing<span class="opt-suffix"></span></legend>
                 <div id="productBlocksCustomer"></div>
-                <div class="hint" style="margin-top:8px;">Quantity and selling price here are the same fields as the Order and Quote pages — changing them here changes them everywhere. To add, remove, or change products or specs, go to the <b>Order</b> page.</div>
+                <div class="hint" style="margin-top:8px;">Quantity and selling price here are the same fields as the Details and Quote pages — changing them here changes them everywhere. To add, remove, or change products or specs, go to the <b>Details</b> page.</div>
               </fieldset>
 
               <fieldset>
@@ -1884,7 +1884,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
               <fieldset>
                 <legend>Final quantities<span class="opt-suffix"></span></legend>
                 <div id="productBlocksInvoice"></div>
-                <div class="hint" style="margin-top:8px;">Final quantities are saved separately from the ordered quantity on the Order page, so the invoice can reflect the actual delivered amount (e.g. temperature-corrected vs ambient). Leave blank to invoice at the originally ordered quantity.</div>
+                <div class="hint" style="margin-top:8px;">Final quantities are saved separately from the ordered quantity on the Details page, so the invoice can reflect the actual delivered amount (e.g. temperature-corrected vs ambient). Leave blank to invoice at the originally ordered quantity.</div>
               </fieldset>
 
               <fieldset>
@@ -2700,7 +2700,7 @@ async function connectOutlook(){
 }
 function connectOutlookViaRedirect(){
   if(orderIsDirty){
-    const proceed = confirm('Connecting Outlook this way will leave this page and come back — any unsaved changes to the order you\'re working on will be lost.\n\nSave your order first (the Save button on the Order page), or press Cancel to stay here.');
+    const proceed = confirm('Connecting Outlook this way will leave this page and come back — any unsaved changes to the order you\'re working on will be lost.\n\nSave your order first (the Save button in the bar at the top of the deal), or press Cancel to stay here.');
     if(!proceed) return;
   }
   msalInstance.loginRedirect({ scopes: GRAPH_SCOPES }).catch(function(e){
@@ -2768,7 +2768,7 @@ async function getGraphToken(){
         console.warn('TS: acquireTokenPopup failed, falling back to acquireTokenRedirect', popupError);
       }
       if(orderIsDirty){
-        const proceed = confirm('Outlook needs you to sign in again, which means leaving this page and coming back — any unsaved changes to the order you\'re working on will be lost.\n\nSave your order first (the Save button on the Order page), or press Cancel to stay here.');
+        const proceed = confirm('Outlook needs you to sign in again, which means leaving this page and coming back — any unsaved changes to the order you\'re working on will be lost.\n\nSave your order first (the Save button in the bar at the top of the deal), or press Cancel to stay here.');
         if(!proceed) throw new Error('cancelled');
       }
       await msalInstance.acquireTokenRedirect({ scopes: GRAPH_SCOPES, account: graphAccount });
@@ -3515,8 +3515,12 @@ function dismissStatusToast(){
   if(el){ el.style.display = 'none'; clearTimeout(el._hideTimer); }
 }
 function revertOrderStatus(){
-  if(previousOrderStatus !== null) setManualStatus(previousOrderStatus);
-  else dismissStatusToast();
+  if(previousOrderStatus === null){ dismissStatusToast(); return; }
+  const toCancelled = previousOrderStatus === 'Cancelled' && getOrderStatus() !== 'Cancelled';
+  setManualStatus(previousOrderStatus);
+  // Same as choosing Cancelled from the status menu: ask why, unless a
+  // reason is already recorded from before.
+  if(toCancelled && !cancelReason) showCancelReasonModal();
 }
 function getOrderStatus(){
   if(manualStatusOverride !== null) return manualStatusOverride;
@@ -3841,75 +3845,51 @@ async function reconcileNotes(existing){
 }
 
 /* =====================================================================
-   APP UPDATE CHECK
+   APP UPDATE CHECK (20 Dec 2026)
    =====================================================================
-   This copy of the app was served by the app-html edge function (either
-   freshly fetched by the shell page, or from the shell's offline cache of
-   an earlier fetch) — see that function for the serving side. Since nothing
-   here re-fetches on its own once loaded, a tab left open for a long time
-   would otherwise never notice a newer version has been deployed. This
-   checks periodically (and on tab focus) and either shows a small "update
-   available" warning next to the version badge, or — if the deployed
-   version has been marked as a required minimum — forces a hard reset:
-   clears the shell's cached copy and reloads, so the next load is
-   guaranteed to fetch fresh rather than silently keep running (or getting
-   cached) something outdated.
+   The app is served as plain files (trade.revolutionfuel.com on Cloudflare,
+   and revolutionfuel.github.io/TradeSystem/ on GitHub Pages), so a tab left
+   open keeps running the code it loaded. Every 15 minutes, and whenever the
+   tab comes back into view (at most once a minute), this asks the server for
+   the version tag (ETag, else Last-Modified) of this page and of shared.js -
+   a HEAD request, so nothing is downloaded - and compares it with what it saw
+   the first time. If either has changed, a newer version has been published
+   since this tab was opened: a pulsing warning sign appears next to the logo,
+   and clicking it reloads (the usual unsaved-changes prompt still applies).
+   This replaces the old check against the app-html edge function, which no
+   longer exists - that check had been failing quietly (404) ever since the
+   app moved to being served as files, so open tabs never heard of updates.
    ===================================================================== */
-const APP_HTML_ENDPOINT = 'https://dxaajzdolalessivlseg.supabase.co/functions/v1/app-html';
-function compareVersions(a, b){
-  const pa = String(a||'0').split('.').map(Number);
-  const pb = String(b||'0').split('.').map(Number);
-  for(let i=0;i<Math.max(pa.length,pb.length);i++){
-    const x = pa[i]||0, y = pb[i]||0;
-    if(x!==y) return x - y;
-  }
-  return 0;
-}
-async function clearShellCacheAndReload(){
-  try{
-    await new Promise((resolve)=>{
-      const req = indexedDB.open('trade_system_shell', 1);
-      req.onsuccess = () => {
-        try{
-          const db = req.result;
-          const tx = db.transaction('app_cache', 'readwrite');
-          tx.objectStore('app_cache').delete('latest');
-          tx.oncomplete = resolve;
-          tx.onerror = resolve;
-        }catch(e){ resolve(); }
-      };
-      req.onerror = () => resolve();
-    });
-  }catch(e){ /* fall through to reload regardless */ }
-  location.reload();
-}
-function showUpdateAvailableWarning(latestVersion){
+const APP_SELF_CHECK_FILES = [location.pathname, location.pathname.replace(/[^/]*$/, '') + 'shared.js'];
+const appFileTags = {};          // path -> version tag seen on the first check
+let appUpdateLastCheck = 0;
+function showUpdateAvailableWarning(){
   const badge = document.getElementById('versionBadge');
   if(!badge || document.getElementById('versionUpdateWarning')) return;
   const warn = document.createElement('span');
   warn.id = 'versionUpdateWarning';
   warn.className = 'version-update-warning';
-  warn.title = 'A newer version (v' + latestVersion + ') is available \u2014 tap to refresh';
+  warn.title = 'A newer version of the trade system has been published \u2014 click to refresh';
+  warn.setAttribute('role', 'button');
+  warn.setAttribute('aria-label', warn.title);
   warn.textContent = '\u26A0';
   warn.onclick = () => location.reload();
   badge.insertAdjacentElement('afterend', warn);
 }
 async function checkForAppUpdate(){
-  try{
-    const res = await fetch(APP_HTML_ENDPOINT, { method: 'HEAD', cache: 'no-store' });
-    if(!res.ok) return;
-    const latestVersion = res.headers.get('X-App-Version') || '';
-    const minVersion = res.headers.get('X-App-Min-Version') || '';
-    if(!latestVersion) return;
-    const running = currentVersion();
-    if(minVersion && compareVersions(running, minVersion) < 0){
-      await clearShellCacheAndReload();
-      return;
-    }
-    if(compareVersions(running, latestVersion) < 0){
-      showUpdateAvailableWarning(latestVersion);
-    }
-  }catch(e){ /* offline or unreachable \u2014 nothing to do, keep running as-is */ }
+  if(document.getElementById('versionUpdateWarning')) return; // already found one
+  if(Date.now() - appUpdateLastCheck < 60 * 1000) return;
+  appUpdateLastCheck = Date.now();
+  for(const path of APP_SELF_CHECK_FILES){
+    try{
+      const res = await fetch(path, { method: 'HEAD', cache: 'no-store' });
+      if(!res.ok) continue;
+      const tag = res.headers.get('ETag') || res.headers.get('Last-Modified') || '';
+      if(!tag) continue;
+      if(!(path in appFileTags)){ appFileTags[path] = tag; continue; }
+      if(appFileTags[path] !== tag){ showUpdateAvailableWarning(); return; }
+    }catch(e){ /* offline or unreachable \u2014 nothing to do, keep running as-is */ }
+  }
 }
 setTimeout(checkForAppUpdate, 4000);
 setInterval(checkForAppUpdate, 15*60*1000);
@@ -5104,7 +5084,7 @@ async function loadContactPicker(page){
   } else {
     ({ vesselId, ownerId } = currentVesselAndOwnerIds());
     if(!vesselId && !ownerId){
-      container.innerHTML = '<div class="hint">Pick a vessel on the Order page first.</div>';
+      container.innerHTML = '<div class="hint">Pick a vessel on the Details or Quote page first.</div>';
       return;
     }
   }
@@ -5243,8 +5223,8 @@ async function saveContactPickerEdit(page, targetKind, contactId){
     const { vesselId, ownerId } = currentVesselAndOwnerIds();
     target = targetKind === 'vessel' ? {vesselId} : {organizationId: ownerId};
     if(!contactId){
-      if(targetKind === 'vessel' && !vesselId){ alert('Pick a vessel on the Order page first.'); return; }
-      if(targetKind === 'owner' && !ownerId){ alert('This vessel has no linked registered owner yet \u2014 pick or add one on the Order page first.'); return; }
+      if(targetKind === 'vessel' && !vesselId){ alert('Pick a vessel on the Details or Quote page first.'); return; }
+      if(targetKind === 'owner' && !ownerId){ alert('This vessel has no linked registered owner yet \u2014 pick or add one on the Details or Quote page first.'); return; }
     }
   }
   try{
@@ -5459,6 +5439,10 @@ async function refreshOrderFromRecords(){
 // While nothing has been generated yet, the order follows the records.
 function refreshOrderIfLive(){
   if(!appStartupComplete || hasGeneratedDocuments()) return;
+  // A cancelled deal is history: it keeps the vessel and contact details it
+  // had (20 Dec 2026 - two cancelled Milky Way enquiries were taking on the
+  // vessel record's newer IMO, flag and owner just by being opened).
+  if(getOrderStatus() === 'Cancelled') return;
   if(!fv('vessel') && !fv('vesselOrder') && !fv('supplierName')) return;
   refreshOrderFromRecords();
 }
@@ -5559,9 +5543,33 @@ let orderSaveInProgress = false;
 // Excludes savedAt (which changes on every single call, by design, for the
 // .txt export's own timestamp) so comparing two snapshots actually reflects
 // real content changes, not just the clock ticking.
+// The picked-contact lists in a saved order (to and cc, every page).
+const PICKED_CONTACT_KEYS = ['quoteSelectedContacts','quoteCcContacts','custSelectedContacts','custCcContacts','enqSelectedContacts','enqCcContacts','supSelectedContacts','supCcContacts','invSelectedContacts','invCcContacts'];
+// What counts when deciding whether an order has unsaved changes (20 Dec
+// 2026: 31 of 93 orders showed "Unsaved" straight after opening, with
+// nothing touched). Two things no longer count on their own:
+// - the currency of a blank purchase adjustment - opening the Invoice tab
+//   sets it to the deal's cost currency, and with no amount it changes
+//   nothing;
+// - the record id on a picked contact - opening a deal points older
+//   entries at their contact records (same name, title and alias), which
+//   isn't a change anyone made. Who is picked, and as what, still counts.
+function pickedContactsForComparison(list){
+  return Array.isArray(list) ? list.map(c => ({ name: (c && c.name) || '', jobTitle: (c && c.jobTitle) || '', alias: (c && c.alias) || '' })) : list;
+}
 function stateForComparison(state){
   const copy = Object.assign({}, state);
   delete copy.savedAt;
+  if(!String(copy.costAdjustmentAmount || '').trim()) delete copy.costAdjustmentCurrency;
+  PICKED_CONTACT_KEYS.forEach(k => { if(k in copy) copy[k] = pickedContactsForComparison(copy[k]); });
+  if(Array.isArray(copy.supplyOptions)){
+    copy.supplyOptions = copy.supplyOptions.map(o => {
+      if(!o || typeof o !== 'object') return o;
+      const oc = Object.assign({}, o);
+      PICKED_CONTACT_KEYS.forEach(k => { if(k in oc) oc[k] = pickedContactsForComparison(oc[k]); });
+      return oc;
+    });
+  }
   // Multi-port: switching which option is on screen changes the top-level
   // copies of its fields, but not the order - compare the option records.
   if(copy.multiPortMode){
@@ -8328,7 +8336,7 @@ function renderQuoteProductBlocks(){
   if(!container) return;
   container.innerHTML = '';
   if(productBlocks.length === 0){
-    container.innerHTML = `<div class="hint" style="padding:12px; text-align:center; border:1px dashed var(--line); border-radius:8px;">No products yet \u2014 add one on the <b>Order</b> page first.</div>`;
+    container.innerHTML = `<div class="hint" style="padding:12px; text-align:center; border:1px dashed var(--line); border-radius:8px;">No products yet \u2014 add one on the <b>Details</b> page first.</div>`;
     return;
   }
   productBlocks.forEach((b, idx)=>{
@@ -8343,7 +8351,7 @@ function renderSupplyProductBlocks(){
   if(!container) return;
   container.innerHTML = '';
   if(productBlocks.length === 0){
-    container.innerHTML = `<div class="hint" style="padding:12px; text-align:center; border:1px dashed var(--line); border-radius:8px;">No products yet \u2014 add one on the <b>Order</b> page first.</div>`;
+    container.innerHTML = `<div class="hint" style="padding:12px; text-align:center; border:1px dashed var(--line); border-radius:8px;">No products yet \u2014 add one on the <b>Details</b> page first.</div>`;
     return;
   }
   productBlocks.forEach((b, idx)=>{
@@ -8358,7 +8366,7 @@ function renderCustomerProductBlocks(){
   if(!container) return;
   container.innerHTML = '';
   if(productBlocks.length === 0){
-    container.innerHTML = `<div class="hint" style="padding:12px; text-align:center; border:1px dashed var(--line); border-radius:8px;">No products yet \u2014 add one on the <b>Order</b> page first.</div>`;
+    container.innerHTML = `<div class="hint" style="padding:12px; text-align:center; border:1px dashed var(--line); border-radius:8px;">No products yet \u2014 add one on the <b>Details</b> page first.</div>`;
     return;
   }
   productBlocks.forEach((b, idx)=>{
@@ -8373,7 +8381,7 @@ function renderInvoiceProductBlocks(){
   if(!container) return;
   container.innerHTML = '';
   if(productBlocks.length === 0){
-    container.innerHTML = `<div class="hint" style="padding:12px; text-align:center; border:1px dashed var(--line); border-radius:8px;">No products yet \u2014 add one on the <b>Order</b> page first.</div>`;
+    container.innerHTML = `<div class="hint" style="padding:12px; text-align:center; border:1px dashed var(--line); border-radius:8px;">No products yet \u2014 add one on the <b>Details</b> page first.</div>`;
     return;
   }
   productBlocks.forEach((b, idx)=>{
@@ -8918,7 +8926,7 @@ function productBlockCustomerHTML(b, idx){
     <label class="opt-inline" style="margin-bottom:10px;">
       <input type="checkbox" data-field="sellingPriceDelivered" data-block-id="${b.id}" ${b.sellingPriceDelivered?'checked':''} onchange="updateBlock('${b.id}','sellingPriceDelivered',this.checked)"> delivered
     </label>
-    <div class="hint">Product, specs, and delivery method are set on the Order page. Fees are set on the Quote page.</div>
+    <div class="hint">Product, specs, and delivery method are set on the Details page. Fees are set on the Quote page.</div>
   `;
 }
 
@@ -8930,7 +8938,7 @@ function productBlockCustomerHTML(b, idx){
 function productBlockInvoiceHTML(b, idx){
   const d = productBlockText(b);
   const label = d.isOther ? (d.name || 'Other Product') : (d.grade || 'Product');
-  const orderedQty = b.quantity ? `${formatNumberDisplay(quantityDisplayValue(b))} ${b.unit}` : '(not set on Order page)';
+  const orderedQty = b.quantity ? `${formatNumberDisplay(quantityDisplayValue(b))} ${b.unit}` : '(not set on the Details page)';
   return `
     <div class="pb-head">
       <span class="pb-title">Product ${idx+1}: ${escHtml(label)}</span>
@@ -9861,7 +9869,7 @@ function buildProfitSummaryHtmlForCurrentBlocks(costAdjustment){
       ${profitTotalsHtml ? `<div style="font-size:13.5px; margin-top:2px;">${profitLabel} for this order: <b style="color:${grandProfit<0?'#B3492E':'#2E7D53'};">${escHtml(profitTotalsHtml)}</b></div>` : ''}
     </div>` : ''}
     ${anyFeesIncomplete ? `<div style="margin-top:6px; font-size:10.5px; color:#B3492E;">* One or more fees can’t be calculated yet (missing conversion figure or price) and aren’t included.</div>` : ''}
-    ${productBlocks.length > productRows.length ? `<div style="margin-top:6px; font-size:10.5px; color:#8a5a1a;">Some products don't have a purchase price entered yet on the Supply Confirmation page, so aren't included above.</div>` : ''}
+    ${productBlocks.length > productRows.length ? `<div style="margin-top:6px; font-size:10.5px; color:#8a5a1a;">Some products don't have a purchase price entered yet on the Nominate page, so aren't included above.</div>` : ''}
   </div>`;
 }
 
@@ -10069,7 +10077,7 @@ function buildPdfQuotationHtml(docType, optionResolved){
         formatAddressLines(supplierRecord.address).forEach(line => forLines.push(escHtml(line)));
       }
     } else {
-      forLines.push(`<i>(No supplier selected — choose one on the Supply Confirmation page)</i>`);
+      forLines.push(`<i>(No supplier selected — choose one on the Nominate page)</i>`);
     }
   } else {
     // Structured to match the standard "Master, Owner and Operator of..." block
@@ -10429,7 +10437,7 @@ function isoDate(d){
 // is actually known yet (final, once invoiced; otherwise the expected ETA).
 function orderDueDates(){
   const deliveryIso = fv('finalETA') || fv('eta') || '';
-  const today = new Date();
+  const today = new Date(londonIsoDate() + 'T00:00:00'); // London date, as on the invoice
   const custDate = computeDueDate(deliveryIso, getPaymentLine(), today);
   const supDate = computeDueDate(deliveryIso, getSupPaymentLine(), today);
   return {
@@ -10898,7 +10906,7 @@ function computeInvoiceData(forceType){
         formatAddressLines(supplierRecord.address).forEach(line => billLines.push(escHtml(line)));
       }
     } else {
-      billLines.push(`<i>(No supplier selected \u2014 choose one on the Supply Confirmation page)</i>`);
+      billLines.push(`<i>(No supplier selected \u2014 choose one on the Nominate page)</i>`);
     }
   } else {
     if(vesselName){
@@ -11036,7 +11044,10 @@ function computeInvoiceData(forceType){
   rows.forEach(r=>{ if(typeof r.amount === 'number') r.amount = Math.round(r.amount * 100) / 100; });
   const total = Math.round(rows.reduce((sum,r)=> sum + (r.amount||0), 0) * 100) / 100;
 
-  const today = new Date();
+  // The invoice date is today in London, like every other date on
+  // correspondence (John, 19 Dec 2026) - as a local midnight, so isoDate()
+  // and the due-date arithmetic both work on that same calendar day.
+  const today = new Date(londonIsoDate() + 'T00:00:00');
   // More than one delivery: the last one's date drives the due date (the
   // supply isn't complete until then).
   const deliveryDates = deliveries.map(d => d.dateIso).filter(Boolean).sort();
@@ -11145,7 +11156,7 @@ function buildInvoicePdfHtml(){
         <tr class="total-row"><td colspan="4"></td><td style="text-align:right;">Invoice Total:</td><td style="text-align:right;">${escHtml(currencyDisplayName(currency))} ${formatNumberDisplay(total.toFixed(2))}</td></tr>
       </tbody>
     </table>
-    ${anyExcluded ? `<div style="font-size:7.5pt; color:#B3492E; margin-top:6px;">* Excluded \u2014 purchase and selling currencies differ and no exchange rate has been entered on the Supply Confirmation page.</div>` : ''}
+    ${anyExcluded ? `<div style="font-size:7.5pt; color:#B3492E; margin-top:6px;">* Excluded \u2014 purchase and selling currencies differ and no exchange rate has been entered on the Nominate page.</div>` : ''}
     ${!inv.isInterest && getTaxStatusForInvoice() ? `<div style="font-size:8.5pt; margin-top:6px;"><b>Tax Status:</b> ${escHtml(getTaxStatusForInvoice())}</div>` : ''}
 
     <div class="due-line">Please make payment on or before: <b>${escHtml(formatDateForQuote(isoDate(dueDateObj)))}</b></div>
@@ -11332,7 +11343,7 @@ function validateFinalQuantitiesForInvoice(){
   const missing = blocksToCheck.filter(b => b.quantityRange && parseNum(b.finalQuantity) === null);
   if(missing.length){
     const names = missing.map(b => { const d = productBlockText(b); return d.isOther ? (d.name || 'Other Product') : (d.grade || 'Product'); });
-    alert('Enter the actual final quantity before generating an invoice for: ' + names.join(', ') + ' (quantity was entered as a range on the Order page).');
+    alert('Enter the actual final quantity before generating an invoice for: ' + names.join(', ') + ' (quantity was entered as a range on the Details page).');
     return false;
   }
   return true;
