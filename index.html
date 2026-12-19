@@ -801,6 +801,12 @@
   .summary-status-dot{width:8px; height:8px; border-radius:50%; background:var(--line); flex-shrink:0;}
   .summary-status-dot.is-started{background:#2E7D53;}
   .summary-empty{font-size:13px; color:var(--ink-soft); padding:4px 0;}
+  /* Deal history on the Summary page (W5) */
+  .sh-list{display:flex; flex-direction:column; gap:6px; font-size:13px;}
+  .sh-row{display:grid; grid-template-columns:150px 1fr; gap:10px; align-items:baseline;}
+  .sh-when{color:var(--ink-soft); font-variant-numeric:tabular-nums; white-space:nowrap;}
+  .sh-how{color:var(--ink-soft); font-size:12px;}
+  @media (max-width:640px){ .sh-row{grid-template-columns:1fr; gap:0;} }
   .summary-link{color:var(--amber); font-weight:600; text-decoration:none;}
   .summary-link:hover{text-decoration:underline;}
   .summary-goto{color:var(--teal-dark); font-weight:600; text-decoration:underline; cursor:pointer;}
@@ -6027,6 +6033,7 @@ async function saveOrderToDatabase(){
       try{
         const result = await window.TS.saveOrder(state, currentOrderDbId);
         currentOrderDbId = result.id;
+        delete statusHistoryCache[currentOrderDbId];
         rememberLoadedOrderLinks({ vessel_id: state.vesselId, vessel_name_snapshot: state.vesselNameSnapshot, port_id: state.portId,
           port_name_snapshot: state.portNameSnapshot, default_supplier_org_id: state.supplierOrgId, supplier_name_snapshot: state.supplierNameSnapshot,
           details: { orderProductLines: state.orderProductLines } });
@@ -6138,6 +6145,7 @@ async function loadOrderFromDatabase(id, ticket){
   currentOrderAmountReceived = row.amount_received;
   currentOrderReceivedDate = row.received_date;
   currentOrderSupplierPaidDate = row.paid_date;
+  currentOrderCreatedAt = row.created_at || null;
   currentSupplierInvoiceFilePath = row.supplier_invoice_file_path;
   currentSupplierInvoiceFileUploadedAt = row.supplier_invoice_file_uploaded_at;
   lastSavedStateJson = stateForComparison(collectQuoteState());
@@ -14119,6 +14127,7 @@ async function clearOrder(){
   orderCurrencyManuallySet = false;
   vesselFieldsManuallySet = {};
   loadedOrderLinks = null;
+  currentOrderCreatedAt = null;
   clearOrderNumberPendingPlaceholder();
   lastStoredPdfPaths = { quotation:null, supplier:null, customer:null, invoice:null, proforma:null, commission:null };
   resetInterestInvoiceState();
@@ -14947,9 +14956,64 @@ function summaryEntityLink(kind, id, label){
   if(!id) return text;
   return `<a href="#" class="summary-link" onclick="openItemDetail('${kind}','${id}'); return false;">${text}</a>`;
 }
+/* ============ DEAL HISTORY (W5, 20 Dec 2026) ============
+   The Summary page ends with when the deal was created and each change of
+   status since (order_status_history, written on every save that changes
+   the status), newest last. Fetched when the Summary page is first shown
+   for a deal, and again after a save. Times are shown in this device's
+   time zone. */
+let currentOrderCreatedAt = null;
+const statusHistoryCache = {};
+function statusHistoryWhen(iso){
+  const d = new Date(iso);
+  if(isNaN(d)) return '';
+  return d.toLocaleString('en-GB', { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' });
+}
+function statusHistoryBodyHtml(rows){
+  const items = [];
+  if(currentOrderCreatedAt) items.push(`<div class="sh-row"><span class="sh-when">${escHtml(statusHistoryWhen(currentOrderCreatedAt))}</span><span>Created</span></div>`);
+  rows.forEach(r => {
+    const from = r.from_status ? statusEnumToLabel(r.from_status) : '';
+    const to = statusEnumToLabel(r.to_status);
+    const how = r.changed_by ? 'by ' + r.changed_by : (r.was_manual ? 'set by hand' : 'automatic');
+    items.push(`<div class="sh-row"><span class="sh-when">${escHtml(statusHistoryWhen(r.changed_at))}</span>` +
+      `<span>${from ? escHtml(from) + ' \u2192 ' : ''}<b>${escHtml(to)}</b> <span class="sh-how">(${escHtml(how)})</span></span></div>`);
+  });
+  if(!rows.length) items.push('<div class="hint" style="margin:0;">No status changes recorded yet.</div>');
+  return `<div class="sh-list">${items.join('')}</div>`;
+}
+function statusHistorySectionHtml(){
+  if(!isRealUuid(currentOrderDbId)) return '';
+  const id = currentOrderDbId;
+  const rows = statusHistoryCache[id];
+  if(rows === undefined) loadStatusHistory(id);
+  const body = rows === undefined ? '<div class="hint" style="margin:0;">Loading\u2026</div>' : statusHistoryBodyHtml(rows);
+  return summarySection('History', true, `<div id="statusHistoryBody">${body}</div>`, 'summary');
+}
+async function loadStatusHistory(id){
+  const client = window.TS && window.TS.getClient && window.TS.getClient();
+  if(!client || !isRealUuid(id)) return;
+  try{
+    const { data, error } = await client.from('order_status_history')
+      .select('from_status, to_status, was_manual, changed_by, changed_at')
+      .eq('order_id', id).order('changed_at', { ascending: true });
+    if(error) throw error;
+    statusHistoryCache[id] = data || [];
+  }catch(e){
+    console.warn('TS: could not load the deal history', e);
+    statusHistoryCache[id] = null;
+  }
+  const el = document.getElementById('statusHistoryBody');
+  if(el && id === currentOrderDbId){
+    el.innerHTML = statusHistoryCache[id] ? statusHistoryBodyHtml(statusHistoryCache[id]) : '<div class="hint" style="margin:0;">The history couldn\u2019t be loaded just now.</div>';
+  }
+  if(statusHistoryCache[id] === null) delete statusHistoryCache[id]; // try again next time
+}
 async function renderSummary(){
   const container = document.getElementById('summaryContent');
   if(!container) return;
+  const renderingOrderId = currentOrderDbId;
+  const renderingLoadSeq = orderLoadSeq;
 
   const deleteBtnContainer = document.getElementById('summaryDeleteBtnContainer');
   if(deleteBtnContainer){
@@ -15188,10 +15252,13 @@ async function renderSummary(){
     }
     html.push(summarySection('Invoice', started, body, 'invoice'));
   }
+  html.push(statusHistorySectionHtml());
 
   // A stale async fetch (contacts lookup above) could resolve after the
-  // person has already navigated away from Summary — skip applying it.
-  if(document.getElementById('orderPageSummary')?.classList.contains('active')){
+  // person has already navigated away from Summary — skip applying it. The
+  // same if another deal was opened meanwhile: its own render paints it.
+  if(document.getElementById('orderPageSummary')?.classList.contains('active')
+     && renderingLoadSeq === orderLoadSeq && (renderingOrderId === currentOrderDbId || !isRealUuid(renderingOrderId))){
     container.innerHTML = html.join('');
   }
 }
