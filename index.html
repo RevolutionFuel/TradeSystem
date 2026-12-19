@@ -5706,11 +5706,20 @@ function vesselPaymentReference(vesselId){
 function resolveOwnerId(){
   const vesselName = (fv('vessel') || fv('vesselOrder') || '').trim().toLowerCase();
   const v = VESSELS.find(x=>x.name.trim().toLowerCase()===vesselName);
-  if(v && v.ownerId) return v.ownerId;
   const ownerName = (fv('vOwner') || '').trim().toLowerCase();
-  if(!ownerName) return null;
-  const o = REGISTERED_OWNERS.find(x=>x.name.trim().toLowerCase()===ownerName);
-  return o ? o.id : null;
+  // The customer named on the deal comes first (20 Dec 2026). It can differ
+  // from the vessel's current registered owner - a buyer override, a vessel
+  // sold since, or Revolution Fuel buying for itself - and the deal belongs
+  // to whoever it names (RF1788 was being linked to Luminance's new owner).
+  if(ownerName){
+    const o = REGISTERED_OWNERS.find(x=>x.name.trim().toLowerCase()===ownerName)
+      || SUPPLIERS.find(x=>x.name.trim().toLowerCase()===ownerName)
+      || AGENTS.find(x=>x.name.trim().toLowerCase()===ownerName);
+    if(o && isRealUuid(o.id)) return o.id;
+  }
+  // Blank, or a name that isn't on any list: the vessel's own owner, as before.
+  if(v && v.ownerId) return v.ownerId;
+  return null;
 }
 // The record links an order was opened with (20 Dec 2026). Saving works out
 // each link from the name on screen; if a vessel, port, supplier or product
