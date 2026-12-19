@@ -5712,6 +5712,33 @@ function resolveOwnerId(){
   const o = REGISTERED_OWNERS.find(x=>x.name.trim().toLowerCase()===ownerName);
   return o ? o.id : null;
 }
+// The record links an order was opened with (20 Dec 2026). Saving works out
+// each link from the name on screen; if a vessel, port, supplier or product
+// has been renamed since, the old name on the deal no longer matches and the
+// link used to be dropped - taking the deal off that vessel's or supplier's
+// list of deals. Now, if the name on the deal is unchanged since it was
+// opened, the link it was opened with is kept.
+let loadedOrderLinks = null;
+function rememberLoadedOrderLinks(row){
+  const lines = (row && row.details && Array.isArray(row.details.orderProductLines)) ? row.details.orderProductLines : [];
+  const byName = (key, idKey) => { const m = {}; lines.forEach(l => { const n = (l[key] || '').trim().toLowerCase(); if(n && isRealUuid(l[idKey])) m[n] = l[idKey]; }); return m; };
+  loadedOrderLinks = row ? {
+    vesselId: row.vessel_id, vesselName: row.vessel_name_snapshot,
+    portId: row.port_id, portName: row.port_name_snapshot,
+    supplierOrgId: row.default_supplier_org_id, supplierName: row.supplier_name_snapshot,
+    productIds: byName('productName', 'productId'),
+    lineSupplierIds: byName('supplierName', 'supplierOrgId')
+  } : null;
+}
+function keepLoadedLink(resolvedId, nameNow, loadedId, loadedName){
+  if(resolvedId) return resolvedId;
+  const a = (nameNow || '').trim().toLowerCase(), b = (loadedName || '').trim().toLowerCase();
+  return (a && a === b && isRealUuid(loadedId)) ? loadedId : null;
+}
+function loadedLineLink(map, name){
+  const n = (name || '').trim().toLowerCase();
+  return (loadedOrderLinks && n && loadedOrderLinks[map][n]) || null;
+}
 function resolveSupplierId(name){
   const n = (name || '').trim().toLowerCase();
   if(!n) return null;
@@ -5876,9 +5903,9 @@ function buildOrderProductLines(){
     (b.costFees||[]).forEach(f=> fees.push({side:'cost', description:f.description||'', amount:parseNum(f.amount), currency: b.costCurrency||null}));
     const supplierNameText = b.supplierName || fv('supplierName') || '';
     return {
-      productId: resolveProductId(productBlockName(b)),
+      productId: resolveProductId(productBlockName(b)) || loadedLineLink('productIds', productBlockName(b)),
       productName: productBlockName(b) || '',
-      supplierOrgId: resolveSupplierId(supplierNameText),
+      supplierOrgId: resolveSupplierId(supplierNameText) || loadedLineLink('lineSupplierIds', supplierNameText),
       supplierName: supplierNameText,
       quantity: parseNum(b.quantity),
       finalQuantity: parseNum(b.finalQuantity),
@@ -5900,15 +5927,16 @@ function buildOrderSaveState(){
   const state = collectQuoteState();
   if(isMultiPort()) return buildMultiPortSaveState(state);
   const totals = computeOrderSaveTotals();
+  const L = loadedOrderLinks || {};
   return Object.assign({}, state, {
     orderStatus: getOrderStatus(),
-    vesselId: resolveVesselId(),
+    vesselId: keepLoadedLink(resolveVesselId(), fv('vessel') || fv('vesselOrder'), L.vesselId, L.vesselName),
     vesselNameSnapshot: fv('vessel') || '',
     customerOrgId: resolveOwnerId(),
     customerNameSnapshot: fv('vOwner') || '',
-    supplierOrgId: resolveSupplierId(fv('supplierName')),
+    supplierOrgId: keepLoadedLink(resolveSupplierId(fv('supplierName')), fv('supplierName'), L.supplierOrgId, L.supplierName),
     supplierNameSnapshot: fv('supplierName') || '',
-    portId: resolvePortId(),
+    portId: keepLoadedLink(resolvePortId(), fv('port'), L.portId, L.portName),
     portNameSnapshot: fv('port') || '',
     orderProductLines: buildOrderProductLines()
   }, totals);
@@ -5930,16 +5958,19 @@ function buildMultiPortSaveState(state){
   const etas = opts.map(o => o.eta).filter(Boolean).sort();
   const finals = opts.map(o => o.finalETA).filter(Boolean).sort();
   const first = opts[0];
+  const L = loadedOrderLinks || {};
+  const supplierNameSnapshot = uniq(opts.map(o => o.supplierName)).join(' / ');
+  const portNameSnapshot = uniq(opts.map(o => o.port)).join(' / ');
   return Object.assign({}, state, {
     orderStatus: getOrderStatus(),
-    vesselId: resolveVesselId(),
+    vesselId: keepLoadedLink(resolveVesselId(), fv('vessel') || fv('vesselOrder'), L.vesselId, L.vesselName),
     vesselNameSnapshot: fv('vessel') || '',
     customerOrgId: resolveOwnerId(),
     customerNameSnapshot: fv('vOwner') || '',
-    supplierOrgId: resolveSupplierId(first.supplierName),
-    supplierNameSnapshot: uniq(opts.map(o => o.supplierName)).join(' / '),
-    portId: withOption(supplyOptions.indexOf(first), ()=> resolvePortId()),
-    portNameSnapshot: uniq(opts.map(o => o.port)).join(' / '),
+    supplierOrgId: keepLoadedLink(resolveSupplierId(first.supplierName), supplierNameSnapshot, L.supplierOrgId, L.supplierName),
+    supplierNameSnapshot,
+    portId: keepLoadedLink(withOption(supplyOptions.indexOf(first), ()=> resolvePortId()), portNameSnapshot, L.portId, L.portName),
+    portNameSnapshot,
     // Order-row columns read from these top-level fields by saveOrder().
     portLocation: first.portLocation || '',
     eta: etas[0] || '',
@@ -5987,6 +6018,9 @@ async function saveOrderToDatabase(){
       try{
         const result = await window.TS.saveOrder(state, currentOrderDbId);
         currentOrderDbId = result.id;
+        rememberLoadedOrderLinks({ vessel_id: state.vesselId, vessel_name_snapshot: state.vesselNameSnapshot, port_id: state.portId,
+          port_name_snapshot: state.portNameSnapshot, default_supplier_org_id: state.supplierOrgId, supplier_name_snapshot: state.supplierNameSnapshot,
+          details: { orderProductLines: state.orderProductLines } });
         syncCancelReasonColumn();
         lastSavedStateJson = stateForComparison(collectQuoteState());
         orderIsDirty = false;
@@ -6089,6 +6123,7 @@ async function loadOrderFromDatabase(id, ticket){
   await applyQuoteState(details);
   if(!isCurrentOrderLoad(t)) return false;
   currentOrderDbId = row.id;
+  rememberLoadedOrderLinks(row);
   interestInvoiceLetter = ''; interestAdminFeeManuallySet = false;
   loadInterestInvoices(); // async; refreshes the Invoice page and Summary tab when it lands
   currentOrderAmountReceived = row.amount_received;
@@ -14074,6 +14109,7 @@ async function clearOrder(){
   orderNumberPendingAssignment = false;
   orderCurrencyManuallySet = false;
   vesselFieldsManuallySet = {};
+  loadedOrderLinks = null;
   clearOrderNumberPendingPlaceholder();
   lastStoredPdfPaths = { quotation:null, supplier:null, customer:null, invoice:null, proforma:null, commission:null };
   resetInterestInvoiceState();
