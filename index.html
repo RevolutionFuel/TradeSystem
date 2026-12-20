@@ -807,8 +807,15 @@
   .summary-grid-row{display:grid; grid-template-columns:repeat(3, 1fr); gap:20px;}
   .summary-products-grid{display:grid; grid-template-columns:repeat(3, 1fr); gap:20px; padding:4px 0; border-bottom:1px solid var(--line-soft); font-size:13px;}
   .summary-products-header{font-family:var(--disp); font-size:10.5px; text-transform:uppercase; letter-spacing:0.05em; color:var(--ink-soft); border-bottom:1px solid var(--line); padding-bottom:6px; margin-top:4px;}
+  .summary-products-grid.qty2, .summary-products-header.qty2{grid-template-columns:repeat(4, 1fr); gap:16px;}
+  .summary-products-grid .sp-lbl{display:none;}
   @media (max-width:640px){
     .summary-grid-row, .summary-products-grid, .summary-products-header{grid-template-columns:1fr;}
+    .summary-products-grid.qty2, .summary-products-header.qty2{grid-template-columns:1fr; gap:2px;}
+    .summary-products-header.qty2{display:none;}
+    .summary-products-grid.qty2{padding:6px 0;}
+    .summary-products-grid.qty2 > div:first-child{font-weight:700;}
+    .summary-products-grid .sp-lbl{display:block; color:var(--ink-soft); font-size:11px; margin-top:4px;}
   }
 .maptiler-logo img{display:block;}
 .country-products{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;}
@@ -9291,6 +9298,31 @@ function formatNumberDisplay(str){
 function quantityDisplayValue(b){
   return (b.quantityRange && b.maxQuantity) ? `${b.quantity} - ${b.maxQuantity}` : b.quantity;
 }
+// Ordered and delivered quantities of a product line, for the deal's
+// Summary page (John, 20 Dec 2026). Delivered = the Invoice page's final
+// quantity; on an invoiced deal with none typed in, the ordered quantity was
+// what got delivered and billed. When a separate buy-side quantity was
+// entered (e.g. RF1753: 100,000 L billed at ambient temperature, 99,320 L
+// bought corrected to 15 C) delivered has two lines, sold and bought.
+// Display only - the totals already work from exactly these figures.
+// Invoiced or later (paid, settled), whether reached by the app or set by hand.
+function isInvoicedDeal(){
+  return !!orderStatusFlags.invoiced || (STATUS_RANK[getOrderStatus()] || 0) >= STATUS_RANK['Invoiced'];
+}
+function productLineQuantities(b, invoiced){
+  const unit = b.unit || '';
+  const fmt = v => (v === null || v === undefined || String(v).trim() === '') ? '' : (formatNumberDisplay(String(v)) + (unit ? ' ' + unit : ''));
+  const typedSold = parseNum(b.finalQuantity) !== null;
+  const split = !!(b.finalBuySplit && parseNum(b.finalBuyQuantity) !== null);
+  const soldRaw = typedSold ? b.finalQuantity : ((invoiced || split) && !b.quantityRange ? b.quantity : '');
+  return {
+    ordered: fmt(quantityDisplayValue(b)),
+    delivered: fmt(soldRaw),
+    bought: split ? fmt(b.finalBuyQuantity) : '',
+    split,
+    hasDelivered: soldRaw !== '' && soldRaw !== null && soldRaw !== undefined
+  };
+}
 // Tolerance is hidden behind its own checkbox (same pattern as Range). For
 // a product where that checkbox has been explicitly set (true or false),
 // respect it. For one that predates this feature (toleranceEnabled is
@@ -11381,7 +11413,29 @@ function validateFinalQuantitiesForInvoice(){
     alert('Enter the actual final quantity before generating an invoice for: ' + names.join(', ') + ' (quantity was entered as a range on the Details page).');
     return false;
   }
+  recordDeliveredQuantitiesForInvoice();
   return true;
+}
+// Every invoice output (Outlook draft, copy, PDF) comes through the check
+// above. An invoice (or commission invoice) going out with no final quantity
+// typed in bills the ordered quantity, so that is recorded as the delivered
+// quantity too, and the deal keeps both figures even when they're the same
+// (John, 20 Dec 2026). Not for a proforma, which goes before delivery, or an
+// interest invoice. Same numbers, so nothing on the invoice changes.
+function recordDeliveredQuantitiesForInvoice(){
+  const type = getInvoiceType();
+  if(type !== 'invoice' && type !== 'commission') return false;
+  const idx = type === 'commission' ? null : docOptionIndices('nominated');
+  let changed = false;
+  const fill = () => productBlocks.forEach(b => {
+    if(!b.quantityRange && parseNum(b.finalQuantity) === null && parseNum(b.quantity) !== null){
+      b.finalQuantity = String(b.quantity);
+      changed = true;
+    }
+  });
+  if(idx) idx.forEach(i => withOption(i, fill)); else fill();
+  if(changed){ renderInvoiceProductBlocks(); render(); }
+  return changed;
 }
 async function copyInvoiceEmailRich(){
   if(!validateFinalQuantitiesForInvoice()) return;
@@ -12429,6 +12483,7 @@ async function pickManualStatus(status){
   }
   const wasCancelled = getOrderStatus() === 'Cancelled';
   setManualStatus(status);
+  if(status === 'Invoiced') recordDeliveredQuantitiesForInvoice();
   closeStatusPickerOnce();
   if(status === 'Cancelled' && !wasCancelled) showCancelReasonModal();
 }
@@ -15017,6 +15072,9 @@ async function renderSummary(){
       {label:'Delivery time', valueHtml: escHtml(fv('deliveryTime'))}
     ]);
     if(productBlocks.length && !isMultiPort()){
+      // Ordered and delivered side by side once there's a delivered quantity
+      const invoicedDeal = isInvoicedDeal();
+      const showDelivered = productBlocks.some(pb => productLineQuantities(pb, invoicedDeal).hasDelivered);
       const rows = productBlocks.map(pb=>{
         let name;
         if(pb.kind==='fuel'){ name = pb.grade==='other' ? (pb.otherFuel||'Fuel') : (pb.grade||'Fuel').toUpperCase(); }
@@ -15030,10 +15088,19 @@ async function renderSummary(){
           : sheets.length > 1
             ? sheets.map((s,i)=>`<a href="#" onclick="openSpecSheetLink('${pb.id}', ${i}); return false;" title="${escAttr(s.displayName||'Spec sheet')}">\ud83d\udcce Spec sheet ${i+1}</a>`).join(' ')
             : '';
-        return `<div class="summary-products-grid"><div>${escHtml(name)}</div><div>${escHtml(pb.quantity||'')} ${escHtml(pb.unit||'')}</div><div>${specLink}</div></div>`;
+        const q = productLineQuantities(pb, invoicedDeal);
+        if(showDelivered){
+          const delivered = !q.hasDelivered ? '\u2014'
+            : q.split ? `${escHtml(q.delivered)} (sold)<br>${escHtml(q.bought)} (bought)`
+            : escHtml(q.delivered);
+          return `<div class="summary-products-grid qty2"><div>${escHtml(name)}</div><div><span class="sp-lbl">Ordered</span>${q.ordered ? escHtml(q.ordered) : '\u2014'}</div><div><span class="sp-lbl">Delivered</span>${delivered}</div><div>${specLink}</div></div>`;
+        }
+        return `<div class="summary-products-grid"><div>${escHtml(name)}</div><div>${escHtml(q.ordered)}</div><div>${specLink}</div></div>`;
       }).join('');
       body += `<div class="item-detail-field"><span class="item-detail-label">Products</span>` +
-        `<div class="summary-products-header summary-grid-row"><div>Product</div><div>Quantity</div><div>Spec sheet</div></div>${rows}</div>`;
+        (showDelivered
+          ? `<div class="summary-products-header summary-grid-row qty2"><div>Product</div><div>Ordered</div><div>Delivered</div><div>Spec sheet</div></div>${rows}</div>`
+          : `<div class="summary-products-header summary-grid-row"><div>Product</div><div>Quantity</div><div>Spec sheet</div></div>${rows}</div>`);
     }
     html.push(summarySection('Vessel & Order Details', started, body, 'order'));
   }
@@ -15044,7 +15111,12 @@ async function renderSummary(){
     supplyOptions.forEach((o, i) => withOption(i, ()=>{
       const status = o.supplierConfirmed ? 'Nomination sent' : o.nominated ? 'Nominated' : o.enquirySent ? 'Enquiry sent' : 'Not yet enquired';
       const total = formatOrderTotalLine();
-      const products = productBlocks.map(b => { const d = productBlockText(b); return (d.isOther ? (d.name||'Product') : (d.grade||'Fuel')) + (b.quantity ? ' ' + formatNumberDisplay(b.quantity) + ' ' + (b.unit||'') : ''); }).join(', ');
+      const products = productBlocks.map(b => {
+        const d = productBlockText(b), q = productLineQuantities(b, isInvoicedDeal());
+        let s = (d.isOther ? (d.name||'Product') : (d.grade||'Fuel')) + (q.ordered ? ' ' + q.ordered : '');
+        if(q.hasDelivered) s += ' ordered; delivered ' + (q.split ? q.delivered + ' (sold), ' + q.bought + ' (bought)' : q.delivered);
+        return s;
+      }).join(', ');
       const files = [o.supplierInvoiceFilePath ? 'Supplier invoice ✓' : '', o.bdnFilePath ? 'BDN ✓' : ''].filter(Boolean).join(' · ');
       body += `<div style="padding:8px 0; border-bottom:1px solid var(--line);">
         <div style="font-weight:700; color:#1F064F;">${escHtml(optionTitle(o))} <span class="opt-tab-badge${o.nominated?' nominated':''}" style="margin-left:6px;">${escHtml(status)}</span>
