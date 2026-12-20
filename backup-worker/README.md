@@ -15,7 +15,7 @@ restore. This gives a copy outside Supabase, kept 35 days.
 |---|---|
 | Supabase | Database change `05_backup_snapshot.sql`: the `backup_snapshot` and `backup_report` functions, the `backup_runs` table, a daily freshness check, and a random token in the vault (`backup_token`). |
 | Cloudflare R2 | A private bucket `trade-system-backups`. R2 needs a payment method on file, but 10 GB a month is free (this uses about 0.15 GB). |
-| Cloudflare Workers | This Worker (`trade-backup`) with the bucket bound as `BACKUPS`, plus two settings: `SUPABASE_ANON_KEY` (the public key already in index.html) and `BACKUP_TOKEN` (secret, from the Supabase vault). Uses 1 of the 5 cron triggers the free plan allows. |
+| Cloudflare Workers | This Worker (`trade-backup`) with the bucket bound as `BACKUPS`, plus two settings: `SUPABASE_ANON_KEY` (the public key `sb_publishable_…`, already in shared.js) and `BACKUP_TOKEN` (secret, from the Supabase vault). Uses 1 of the 5 cron triggers the free plan allows. |
 
 The Worker never holds the Supabase service key. The token only lets it
 read a snapshot and report a result; it can't change any data.
@@ -26,8 +26,9 @@ read a snapshot and report a result; it can't change any data.
    `trade-system-backups`, location automatic. Then the bucket's Settings >
    Object lifecycle rules > Add rule: prefix `db/`, delete objects 35 days
    after upload.
-2. **Database change.** Apply `05_backup_snapshot.sql` (Claude can do this
-   once you say so). It creates the token inside the database.
+2. **Database change.** Applied on 20 Dec 2026 (migration
+   `backup_snapshot_for_r2`, from `05_backup_snapshot.sql`). It created the token
+   inside the database.
 3. **Copy the token.** Supabase dashboard > SQL editor:
    `select decrypted_secret from vault.decrypted_secrets where name = 'backup_token';`
    Copy the 64-character value. Don't paste it anywhere except step 5.
@@ -36,9 +37,10 @@ read a snapshot and report a result; it can't change any data.
    root directory `backup-worker`, deploy. (The bucket binding and the
    schedule come from `wrangler.jsonc`.)
 5. **Settings.** trade-backup > Settings > Variables and Secrets: add
-   `SUPABASE_ANON_KEY` (text) with the anon key, and `BACKUP_TOKEN`
-   (secret) with the token from step 3. Save and deploy.
-6. **Check it.** The next morning, R2 > trade-system-backups should hold
+   `SUPABASE_ANON_KEY` (text) with the public key (`sb_publishable_…`, from
+   shared.js), and `BACKUP_TOKEN` (secret) with the token from step 3. Save and
+   deploy.
+6. **Check it.** The first backup runs at 02:23 UTC after set-up. The next morning, R2 > trade-system-backups should hold
    `db/<date>.json`, and in Supabase
    `select * from backup_runs order by id desc limit 3;` shows `ok = true`.
 
@@ -53,6 +55,11 @@ read a snapshot and report a result; it can't change any data.
    the snapshot, and sets the counters (next order number etc.) to where
    they were. Afterwards make new admin tokens (backups keep only their
    names) and copy the stored files back (see below).
+
+A snapshot takes about 0.7 s (3.9 MB, Dec 2026). Calls with the public key
+run as Supabase's anon role, which has a 3 s limit: if backups ever start
+failing with a statement timeout as the data grows, split the snapshot into
+parts.
 
 Tested 19/20 Dec 2026 against a local copy of the database: snapshot ->
 Worker -> R2 -> restore gave an identical database (every row of every

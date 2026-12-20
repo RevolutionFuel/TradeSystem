@@ -16,8 +16,13 @@
 
 begin;
 
+-- extra_float_digits = 3: this server's default is 0, which rounds decimal
+-- (double precision) values such as draughts and coordinates when they are
+-- written out; 3 writes every value exactly. (Checked 20 Dec 2026.)
+-- It takes about 0.7 s for the whole database (3.9 MB, 20 Dec 2026); calls
+-- with the public key run as anon, whose time limit is 3 s.
 create or replace function public.backup_snapshot(p_token text) returns json
-language plpgsql stable security definer set search_path = ''
+language plpgsql stable security definer set search_path = '' set extra_float_digits = 3
 as $$
 declare
   r record;

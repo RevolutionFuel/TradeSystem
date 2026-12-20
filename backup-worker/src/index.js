@@ -9,7 +9,7 @@
 //
 // Settings (Cloudflare dashboard > Workers > trade-backup > Settings):
 //   SUPABASE_URL      variable, e.g. https://dxaajzdolalessivlseg.supabase.co
-//   SUPABASE_ANON_KEY variable - the public anon key (the same one in index.html)
+//   SUPABASE_ANON_KEY variable - the public key (sb_publishable_..., the same one in shared.js)
 //   BACKUP_TOKEN      secret - copied from the Supabase vault entry "backup_token"
 //   BACKUPS           R2 bucket binding (trade-system-backups)
 
@@ -60,9 +60,11 @@ export async function runBackup(env, scheduledTime) {
 function rpc(env, fn, args) {
   return fetch(`${env.SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/rpc/${fn}`, {
     method: 'POST',
+    // The publishable key goes in the apikey header only: it isn't a JWT, so
+    // Supabase's docs say not to send it as "Authorization: Bearer". With no
+    // Authorization header the gateway runs the call as the anon role.
     headers: {
       apikey: env.SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${env.SUPABASE_ANON_KEY}`,
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },

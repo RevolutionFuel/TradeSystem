@@ -3,7 +3,7 @@
 -- No deal numbers in the text: release notes can be read with the public key (see the report).
 insert into public.release_notes (version, changes, released_at) values ('3.66', to_jsonb(array[
  'Opening an order no longer shows "Unsaved" when nothing has been changed. Before, about a third of orders did, either straight away or after looking at the Invoice tab.',
- 'A tab left open now shows the pulsing warning sign by the logo when a newer version has been published; click it to refresh. This had stopped working when the app moved to its new home.',
+ 'A tab left open now shows the pulsing warning sign by the logo when a newer version has been published; click it to refresh. This had stopped working.',
  'Cancelled deals keep the vessel and contact details they had, instead of picking up later changes to the vessel or contact records when opened.',
  'Undoing a status change back to Cancelled now asks why it was cancelled, if no reason has been given yet.',
  'The invoice date, and due dates worked out from it, now follow London time, like other dates on correspondence.',
