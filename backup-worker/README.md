@@ -15,7 +15,7 @@ restore. This gives a copy outside Supabase, kept 35 days.
 |---|---|
 | Supabase | Database change `05_backup_snapshot.sql`: the `backup_snapshot` and `backup_report` functions, the `backup_runs` table, a daily freshness check, and a random token in the vault (`backup_token`). |
 | Cloudflare R2 | A private bucket `trade-system-backups`. R2 needs a payment method on file, but 10 GB a month is free (this uses about 0.15 GB). |
-| Cloudflare Workers | This Worker (`trade-backup`) with the bucket bound as `BACKUPS`, plus two settings: `SUPABASE_ANON_KEY` (the public key `sb_publishable_…`, already in shared.js) and `BACKUP_TOKEN` (secret, from the Supabase vault). Uses 1 of the 5 cron triggers the free plan allows. |
+| Cloudflare Workers | This Worker (`trade-backup`) with the bucket bound as `BACKUPS`, and one secret set in the dashboard: `BACKUP_TOKEN`, from the Supabase vault. The Supabase address and public key are in `wrangler.jsonc`. Uses 1 of the 5 cron triggers the free plan allows. |
 
 The Worker never holds the Supabase service key. The token only lets it
 read a snapshot and report a result; it can't change any data.
@@ -36,10 +36,10 @@ read a snapshot and report a result; it can't change any data.
    repository > `RevolutionFuel/TradeSystem`. Project name `trade-backup`,
    root directory `backup-worker`, deploy. (The bucket binding and the
    schedule come from `wrangler.jsonc`.)
-5. **Settings.** trade-backup > Settings > Variables and Secrets: add
-   `SUPABASE_ANON_KEY` (text) with the public key (`sb_publishable_…`, from
-   shared.js), and `BACKUP_TOKEN` (secret) with the token from step 3. Save and
-   deploy.
+5. **Secret.** trade-backup > Settings > Variables and Secrets > Add: type
+   **Secret**, name `BACKUP_TOKEN`, value the token from step 3. Deploy.
+   (Don't add other variables there: each deploy replaces dashboard variables
+   with the ones in `wrangler.jsonc`; secrets are kept.)
 6. **Check it.** The first backup runs at 02:23 UTC after set-up. The next morning, R2 > trade-system-backups should hold
    `db/<date>.json`, and in Supabase
    `select * from backup_runs order by id desc limit 3;` shows `ok = true`.

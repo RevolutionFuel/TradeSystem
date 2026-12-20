@@ -9,9 +9,13 @@
   // 02:23 UTC every night (quiet time in the UK, early afternoon in Sydney is fine too - it takes under a second)
   "triggers": { "crons": ["23 2 * * *"] },
   "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "trade-system-backups" }],
+  // Both are public (they're in shared.js too). They live here, not in the dashboard,
+  // because each deploy replaces dashboard variables with these. BACKUP_TOKEN is a
+  // secret set in the dashboard (Settings > Variables and Secrets > type Secret):
+  // deploys never remove secrets.
   "vars": {
-    "SUPABASE_URL": "https://dxaajzdolalessivlseg.supabase.co"
-    // SUPABASE_ANON_KEY and BACKUP_TOKEN: set in the dashboard (Settings > Variables and Secrets)
+    "SUPABASE_URL": "https://dxaajzdolalessivlseg.supabase.co",
+    "SUPABASE_ANON_KEY": "sb_publishable_3REKuAL3IxHOMvvjirFMsw_OywzGy8N"
   },
   "observability": { "enabled": true }
 }
