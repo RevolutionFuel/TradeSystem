@@ -1021,6 +1021,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
                   <input type="text" id="port" placeholder="Start typing a port..." autocomplete="off"
                     oninput="onPortInput()" onfocus="onPortInput()" onkeydown="handleAutocompleteKeydown(event,'portList')" onblur="setTimeout(hidePortList,150)">
                   <div class="ac-list" id="portList"></div>
+                  <div class="hint" id="portNotListedHint" style="display:none; margin:4px 0 0;"></div>
                 </div>
                 <div class="field"><label for="eta">ETA</label><input type="date" id="eta" oninput="render()"></div>
               </div>
@@ -5784,6 +5785,7 @@ function rememberLoadedOrderLinks(row){
     productIds: byName('productName', 'productId'),
     lineSupplierIds: byName('supplierName', 'supplierOrgId')
   } : null;
+  updatePortListedHint();
 }
 function keepLoadedLink(resolvedId, nameNow, loadedId, loadedName){
   if(resolvedId) return resolvedId;
@@ -8187,7 +8189,24 @@ function onPortInput(){
   autoHighlightFirstAutocompleteItem(list);
   render();
 }
-function hidePortList(){ document.getElementById('portList').classList.remove('show'); }
+function hidePortList(){ document.getElementById('portList').classList.remove('show'); updatePortListedHint(); }
+// A port typed in but not picked from the Ports list isn't linked to a port
+// record, so the deal doesn't show under that port (six deals on 19 Dec,
+// e.g. "Malta / Bizerte"). Said under the field while it's being filled in.
+function updatePortListedHint(){
+  const el = document.getElementById('portNotListedHint');
+  if(!el) return;
+  const name = (fv('port') || '').trim();
+  // Not while the port is being typed or picked - only once it's left.
+  const typing = document.activeElement && document.activeElement.id === 'port';
+  const L = loadedOrderLinks || {};
+  // Linked = found in the list, or the link the deal was opened with is kept
+  // (a port renamed since), exactly as saving decides it.
+  const listed = typing || !name || !Array.isArray(PORTS) || !PORTS.length || !!keepLoadedLink(resolvePortId(), name, L.portId, L.portName);
+  if(listed){ el.style.display = 'none'; el.textContent = ''; return; }
+  el.textContent = 'Not in the Ports list, so this deal won\u2019t show under a port. Pick one from the list, or choose \u201c+ Add as a new port\u201d.';
+  el.style.display = '';
+}
 // Gibraltar deliveries have a standard operational profile — apply it to the
 // first fuel product automatically so it doesn't need setting by hand each time.
 function checkGibraltarPreset(portName){
@@ -12992,6 +13011,7 @@ async function syncCancelReasonColumn(){
 }
 function render(){
   scheduleFormSectionSummaries();
+  updatePortListedHint();
   syncAttachSpecsBox('quote');
   syncAttachSpecsBox('customer');
   renderVesselMetaLine();
