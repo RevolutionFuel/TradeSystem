@@ -71,10 +71,33 @@
     };
   }
 
+  // The database's web API returns at most 1,000 rows a request, whatever
+  // .limit() asks for, and says nothing when it stops there (20 Dec 2026:
+  // 628 ports and 107 orders, both growing). Lists that could outgrow that
+  // ask for an exact count with the usual single request, so nothing changes
+  // while they're under the cap. Past it, the list is read again a page at a
+  // time in a fixed order (pageOrder, by default id), so no row is missed or
+  // repeated.
+  async function selectAllRows(table, columns, apply, pageOrder) {
+    const first = await apply(client.from(table).select(columns, { count: 'exact' }));
+    if (first.error) throw first.error;
+    const rows = first.data || [];
+    const total = typeof first.count === 'number' ? first.count : rows.length;
+    if (rows.length >= total) return rows;
+    const all = [];
+    while (all.length < total) {
+      let q = apply(client.from(table).select(columns));
+      (pageOrder || ['id']).forEach(c => { q = q.order(c); });
+      const { data, error } = await q.range(all.length, total - 1);
+      if (error) throw error;
+      if (!data || !data.length) break;
+      all.push(...data);
+    }
+    return all;
+  }
+
   async function fetchVessels() {
-    const { data, error } = await client.from('vessels')
-      .select('id, name, imo, mmsi, mmsi_verified_at, flag, flag_code, fitting, notes, customer_org_id, main_image_path, logo_path, track_ais, callsign, length_m, beam_m, draught_m, gross_tonnage, deadweight_tonnes, year_built, former_names, specs_updated_at, next_destination, next_eta, eta_updated_at, last_position_lat, last_position_lon, last_position_sog, last_position_cog, last_position_heading, last_position_nav_status, last_position_ais_timestamp, last_position_received_at, organizations(name)').is('deleted_at', null);
-    if (error) throw error;
+    const data = await selectAllRows('vessels', 'id, name, imo, mmsi, mmsi_verified_at, flag, flag_code, fitting, notes, customer_org_id, main_image_path, logo_path, track_ais, callsign, length_m, beam_m, draught_m, gross_tonnage, deadweight_tonnes, year_built, former_names, specs_updated_at, next_destination, next_eta, eta_updated_at, last_position_lat, last_position_lon, last_position_sog, last_position_cog, last_position_heading, last_position_nav_status, last_position_ais_timestamp, last_position_received_at, organizations(name)', q => q.is('deleted_at', null));
     return data.map(v => ({ id: v.id, name: v.name, imo: v.imo || '', mmsi: v.mmsi || '', mmsiVerifiedAt: v.mmsi_verified_at || '', flag: v.flag || '', flagCode: v.flag_code || '',
       owner: (v.organizations && v.organizations.name) || '', fitting: v.fitting || '', ownerId: v.customer_org_id || '', notes: v.notes || '',
       mainImagePath: v.main_image_path || '', logoPath: v.logo_path || '', trackAis: !!v.track_ais,
@@ -135,10 +158,8 @@
   }
 
   async function fetchAgents() {
-    const { data, error } = await client.from('organizations')
-      .select('id, name, notes, roles, contacts(id, name, job_title, phone, email, is_primary)')
-      .contains('roles', ['agent']).is('deleted_at', null);
-    if (error) throw error;
+    const data = await selectAllRows('organizations', 'id, name, notes, roles, contacts(id, name, job_title, phone, email, is_primary)',
+      q => q.contains('roles', ['agent']).is('deleted_at', null));
     return data.map(a => {
       const contacts = a.contacts || [];
       const primary = contacts.find(c => c.is_primary) || contacts[0] || null;
@@ -372,12 +393,8 @@
   }
 
   async function listOrders() {
-    const { data, error } = await client.from('orders')
-      .select('id, quote_ref, order_number, status, broker, eta, delivery_date, created_at, updated_at, total_volume_litres, sales_total, sales_currency, purchase_total, purchase_currency, invoice_number, paid_date, received_date, vessel_name_snapshot, customer_name_snapshot, supplier_name_snapshot, port_name_snapshot')
-      .is('deleted_at', null)
-      .order('updated_at', { ascending: false })
-      .limit(500);
-    if (error) throw error;
+    const data = await selectAllRows('orders', 'id, quote_ref, order_number, status, broker, eta, delivery_date, created_at, updated_at, total_volume_litres, sales_total, sales_currency, purchase_total, purchase_currency, invoice_number, paid_date, received_date, vessel_name_snapshot, customer_name_snapshot, supplier_name_snapshot, port_name_snapshot',
+      q => q.is('deleted_at', null).order('updated_at', { ascending: false }));
     return data.map(o => ({
       id: o.id, quoteRef: o.quote_ref, orderNumber: o.order_number, status: o.status, broker: o.broker || '',
       vesselName: o.vessel_name_snapshot || '',
@@ -632,36 +649,29 @@
   }
 
   async function fetchOwners() {
-    const { data, error } = await client.from('organizations')
-      .select('id, name, vat_number, notes, roles, address_line1, address_line2, city, postal_code, country, contacts(name, job_title)')
-      .contains('roles', ['owner_customer']).is('deleted_at', null);
-    if (error) throw error;
+    const data = await selectAllRows('organizations', 'id, name, vat_number, notes, roles, address_line1, address_line2, city, postal_code, country, contacts(name, job_title)',
+      q => q.contains('roles', ['owner_customer']).is('deleted_at', null));
     return data.map(o => ({ name: o.name,
       contactName: (o.contacts || []).map(c => c.job_title ? (c.job_title + ' ' + c.name) : c.name).join(' / '),
       address: addressFrom(o), vatNumber: o.vat_number || '', uboNationality: '', notes: o.notes || '', roles: o.roles || [], id: o.id }));
   }
 
   async function fetchSuppliers() {
-    const { data, error } = await client.from('organizations')
-      .select('id, name, vat_number, notes, roles, address_line1, address_line2, city, postal_code, country, logo_path, contacts(name, job_title)')
-      .contains('roles', ['supplier']).is('deleted_at', null);
-    if (error) throw error;
+    const data = await selectAllRows('organizations', 'id, name, vat_number, notes, roles, address_line1, address_line2, city, postal_code, country, logo_path, contacts(name, job_title)',
+      q => q.contains('roles', ['supplier']).is('deleted_at', null));
     return data.map(s => ({ name: s.name,
       contactName: (s.contacts || []).map(c => c.job_title ? (c.job_title + ' ' + c.name) : c.name).join(' / '),
       address: addressFrom(s), vatNumber: s.vat_number || '', notes: s.notes || '', roles: s.roles || [], id: s.id, logoPath: s.logo_path || '' }));
   }
 
   async function fetchProducts() {
-    const { data, error } = await client.from('products').select('id, name, category, sub_type, short_name').is('deleted_at', null);
-    if (error) throw error;
+    const data = await selectAllRows('products', 'id, name, category, sub_type, short_name', q => q.is('deleted_at', null));
     return data.map(p => ({ id: p.id, name: p.name, category: p.category, subType: p.sub_type || '', shortName: p.short_name || '' }));
   }
 
   async function fetchPorts() {
-    const { data, error } = await client.from('ports')
-      .select('id, name, country, location_type, city, island, uk_constituent, local_region, oceanographic_region, geographic_region, latitude, longitude, coords_verified, notes, google_maps_url, main_image_path')
-      .eq('is_current', true).is('deleted_at', null);
-    if (error) throw error;
+    const data = await selectAllRows('ports', 'id, name, country, location_type, city, island, uk_constituent, local_region, oceanographic_region, geographic_region, latitude, longitude, coords_verified, notes, google_maps_url, main_image_path',
+      q => q.eq('is_current', true).is('deleted_at', null));
     return data.map(p => ({
       id: p.id, name: p.name, country: p.country || '', locationType: p.location_type || '',
       city: p.city || '', island: p.island || '', ukConstituent: p.uk_constituent || '',
@@ -952,6 +962,6 @@
     saveVessel, deleteVessel, saveOrganization, deleteOrganization, saveProduct, deleteProduct, savePort, deletePort,
     saveOperationalNote, deleteOperationalNote,
     nextOrderNumber, nextQuoteRef, saveOrder, loadOrder, listOrders, deleteOrder, markOrderStatus, updateOrderPaymentInfo, fetchAppAssets, fetchUserPreferences, saveUserPreferences,
-    saveInvoicePdf, getInvoicePdfUrl, uploadSupplierInvoiceFile, getSupplierInvoiceFileUrl, removeSupplierInvoiceFile, getItemImageUrl, uploadItemImage, uploadSpecSheet, getSpecSheetUrl, getSupplierSpecSheets, getVesselDeals, getSupplierDeals, uploadVesselDocument, getVesselDocumentUrl, getVesselDocuments, removeVesselDocument, getVesselPositions, getSystemAlerts, acknowledgeAlert
+    saveInvoicePdf, getInvoicePdfUrl, uploadSupplierInvoiceFile, getSupplierInvoiceFileUrl, removeSupplierInvoiceFile, getItemImageUrl, uploadItemImage, uploadSpecSheet, getSpecSheetUrl, getSupplierSpecSheets, getVesselDeals, getSupplierDeals, uploadVesselDocument, getVesselDocumentUrl, getVesselDocuments, removeVesselDocument, getVesselPositions, getSystemAlerts, acknowledgeAlert, selectAllRows
   };
 })(window);

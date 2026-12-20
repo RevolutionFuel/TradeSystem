@@ -6581,8 +6581,9 @@ async function fetchDashboardExtras(){
   try{
     const client = window.TS && window.TS.getClient && window.TS.getClient();
     if(!client) return {};
-    const { data, error } = await client.from('orders').select('id, supply_payment_terms, invoice_type, dead_cancelled_reason').is('deleted_at', null).limit(1000);
-    if(error) throw error;
+    const data = window.TS.selectAllRows
+      ? await window.TS.selectAllRows('orders', 'id, supply_payment_terms, invoice_type, dead_cancelled_reason', q => q.is('deleted_at', null))
+      : await (async () => { const r = await client.from('orders').select('id, supply_payment_terms, invoice_type, dead_cancelled_reason').is('deleted_at', null).limit(1000); if(r.error) throw r.error; return r.data; })();
     const out = {};
     (data || []).forEach(o => { out[o.id] = { supplyPaymentTerms: o.supply_payment_terms || '', invoiceType: o.invoice_type || '', cancelReason: o.dead_cancelled_reason || '' }; });
     return out;
@@ -6641,8 +6642,8 @@ function dashboardBrokerAvatar(fullName){
   const name = (fullName || '').trim();
   const key = /^john\b/i.test(name) ? 'john' : /^barnaby\b/i.test(name) ? 'barnaby' : '';
   const initials = brokerInitials(name);
-  if(key) return `<img class="dash-avatar" src="digest-assets/avatar-${key}.png" alt="${escHtml(initials)}" title="${escHtml(name)}">`;
-  return `<div class="dash-avatar-initials${initials ? '' : ' none'}" title="${escHtml(name || 'No broker')}">${escHtml(initials || '—')}</div>`;
+  if(key) return `<img class="dash-avatar" src="digest-assets/avatar-${key}.png" alt="${escAttr(initials)}" title="${escAttr(name)}">`;
+  return `<div class="dash-avatar-initials${initials ? '' : ' none'}" title="${escAttr(name || 'No broker')}">${escHtml(initials || '—')}</div>`;
 }
 function dashboardDaysUntil(iso){
   if(!iso) return null;
@@ -6876,8 +6877,9 @@ async function ensureSummaryFxRates(rows){
   const failed = [];
   if(client && !fxStatus.loaded){
     try{
-      const { data, error } = await client.from('fx_rates').select('rate_date, currency, gbp_per_unit, ecb_date').limit(10000);
-      if(error) throw error;
+      const data = window.TS.selectAllRows
+        ? await window.TS.selectAllRows('fx_rates', 'rate_date, currency, gbp_per_unit, ecb_date', q => q, ['rate_date', 'currency'])
+        : await (async () => { const r = await client.from('fx_rates').select('rate_date, currency, gbp_per_unit, ecb_date').limit(10000); if(r.error) throw r.error; return r.data; })();
       (data || []).forEach(x => { fxSaved[x.currency + '|' + String(x.rate_date).slice(0, 10)] = { rate:Number(x.gbp_per_unit), ecbDate:String(x.ecb_date).slice(0, 10) }; });
       fxStatus.loaded = true;
     }catch(e){ console.warn('TS: fx_rates read failed', e); }
