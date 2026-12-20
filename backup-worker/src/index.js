@@ -7,11 +7,12 @@
 // alert in the trade system. Nothing here is reachable from the internet:
 // the Worker has no routes and answers any web request with 404.
 //
-// Settings (Cloudflare dashboard > Workers > trade-backup > Settings):
-//   SUPABASE_URL      variable, e.g. https://dxaajzdolalessivlseg.supabase.co
-//   SUPABASE_ANON_KEY variable - the public key (sb_publishable_..., the same one in shared.js)
-//   BACKUP_TOKEN      secret - copied from the Supabase vault entry "backup_token"
-//   BACKUPS           R2 bucket binding (trade-system-backups)
+// Settings:
+//   SUPABASE_URL      in wrangler.jsonc - https://dxaajzdolalessivlseg.supabase.co
+//   SUPABASE_ANON_KEY in wrangler.jsonc - the public key (sb_publishable_..., the same one in shared.js)
+//   BACKUP_TOKEN      secret, set in the dashboard (trade-backup > Settings > Variables and Secrets),
+//                     copied from the Supabase vault entry "backup_token"
+//   BACKUPS           R2 bucket binding (trade-system-backups), in wrangler.jsonc
 
 const FORMAT_PREFIX = '{"format":"revolution-fuel-trade-system-backup/1"';
 
