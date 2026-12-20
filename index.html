@@ -5577,6 +5577,11 @@ let selectedSupplier = null;
 // inserting a duplicate.
 let currentOrderDbId = null;
 let lastSavedStateJson = null;
+// The savedAt stamp of the version this screen was loaded from (or last
+// saved): before saving, a different stamp in the database means the deal
+// was saved again in between - by the other broker, or in another tab -
+// and saving would silently replace that version (20 Dec 2026).
+let loadedServerSavedAt = null;
 let orderIsDirty = false;
 // Paid Date / Amount Received - not part of the order's own JSONB details
 // blob (they're real columns, edited standalone on the Summary tab for
@@ -5667,7 +5672,9 @@ setInterval(checkDirtyState, 1500);
 function saveOrderDraftToLocalStorage(){
   try{
     if(!hasAnyOrderContent()){ localStorage.removeItem('ts-order-draft'); return; }
-    localStorage.setItem('ts-order-draft', JSON.stringify({ state: collectQuoteState(), dbId: currentOrderDbId }));
+    // serverSavedAt: the stamp of the database version this draft started
+    // from, so a restored draft is still checked for a newer save.
+    localStorage.setItem('ts-order-draft', JSON.stringify({ state: collectQuoteState(), dbId: currentOrderDbId, serverSavedAt: loadedServerSavedAt }));
   }catch(e){ /* private browsing, storage full, or similar - fine to just skip persistence */ }
 }
 // The counterpart restore, called once at startup (see start() at the
@@ -5682,6 +5689,7 @@ async function restoreOrderDraftFromLocalStorage(){
     if(!draft || !draft.state) return false;
     await applyQuoteState(draft.state);
     currentOrderDbId = draft.dbId || null;
+    loadedServerSavedAt = (currentOrderDbId && draft.serverSavedAt) || null;
     lastSavedStateJson = stateForComparison(collectQuoteState());
     orderIsDirty = false;
     updateSaveBar();
@@ -6046,6 +6054,11 @@ async function saveOrderToDatabase(){
   orderSaveInProgress = true;
   if(btn){ btn.disabled = true; btn.textContent = 'Saving...'; }
   try{
+    // Saved again since it was opened (the other broker, or another tab)?
+    // Asked before anything else, so cancelling uses up no order number.
+    const conflict = await checkSaveConflict();
+    if(conflict === 'cancel') return;
+    if(conflict === 'reload'){ await reloadSavedVersion(); return; }
     // If an order number was requested (via "Assign next") but not yet
     // actually generated, this is the one, only moment it gets pulled from
     // the sequence - guarantees the counter is never touched for an order
@@ -6073,6 +6086,7 @@ async function saveOrderToDatabase(){
       try{
         const result = await window.TS.saveOrder(state, currentOrderDbId);
         currentOrderDbId = result.id;
+        loadedServerSavedAt = state.savedAt || null;
         rememberLoadedOrderLinks({ vessel_id: state.vesselId, vessel_name_snapshot: state.vesselNameSnapshot, port_id: state.portId,
           port_name_snapshot: state.portNameSnapshot, default_supplier_org_id: state.supplierOrgId, supplier_name_snapshot: state.supplierNameSnapshot,
           details: { orderProductLines: state.orderProductLines } });
@@ -6102,6 +6116,90 @@ async function saveOrderToDatabase(){
     orderSaveInProgress = false;
     if(btn) btn.disabled = false;
     updateSaveBar();
+  }
+}
+// Before a save: has this deal been saved again since this screen loaded
+// it? One small read (the savedAt stamp inside the stored deal). Resolves to
+// 'save', 'cancel' or 'reload'. A failed check never blocks a save.
+async function checkSaveConflict(){
+  if(!isRealUuid(currentOrderDbId) || !loadedServerSavedAt) return 'save';
+  const client = window.TS && window.TS.getClient && window.TS.getClient();
+  if(!client) return 'save';
+  let row;
+  try{
+    const { data, error } = await client.from('orders').select('saved_at:details->>savedAt, deleted_at').eq('id', currentOrderDbId).maybeSingle();
+    if(error) throw error;
+    row = data;
+  }catch(e){ console.warn('TS: could not check for a newer save', e); return 'save'; }
+  if(!row) return 'save';
+  if(row.deleted_at) return showSaveConflictModal(null, true);
+  if(!row.saved_at || row.saved_at === loadedServerSavedAt) return 'save';
+  return showSaveConflictModal(row.saved_at, false);
+}
+// Ctrl+S (Cmd+S on a Mac) saves the open deal instead of the browser's
+// "Save page" (20 Dec 2026). Elsewhere in the app the browser's own
+// behaviour is left alone.
+document.addEventListener('keydown', e => {
+  if(!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== 's') return;
+  const view = document.querySelector('.view.active');
+  if(!view || view.id !== 'viewBuild') return;
+  if(document.getElementById('saveConflictOverlay') || document.getElementById('cancelReasonOverlay')) return;
+  e.preventDefault();
+  saveOrderToDatabase();
+});
+function showSaveConflictModal(savedAtIso, deleted){
+  return new Promise(resolve => {
+    const existing = document.getElementById('saveConflictOverlay');
+    if(existing) existing.remove();
+    const ref = fv('orderNumberSupply') || fv('orderNumberCustomer') || fv('orderNumberInvoice') || fv('quoteRef') || '';
+    const vessel = fv('vessel') || fv('vesselOrder') || '';
+    const when = savedAtIso ? statusHistoryWhen(savedAtIso) : '';
+    const title = deleted ? 'This deal was deleted after you opened it' : 'This deal was saved again after you opened it';
+    const text = deleted
+      ? 'It was deleted by the other broker, or in another tab. Saving now writes your changes to the deleted deal, which stays out of the lists.'
+      : 'Saved' + (when ? ' at ' + when : '') + ', by the other broker or in another tab. Saving now replaces that version with what\u2019s on your screen.';
+    const overlay = document.createElement('div');
+    overlay.id = 'saveConflictOverlay';
+    overlay.style.cssText = 'position:fixed; inset:0; background:rgba(10,26,58,0.55); z-index:100000; display:flex; align-items:center; justify-content:center; padding:20px;';
+    overlay.innerHTML = `
+      <div role="alertdialog" aria-modal="true" aria-labelledby="saveConflictTitle" aria-describedby="saveConflictText" style="background:#fff; border-radius:10px; max-width:480px; width:100%; padding:22px 22px 18px; box-shadow:0 12px 40px rgba(0,0,0,0.3); box-sizing:border-box;">
+        <div id="saveConflictTitle" style="font-weight:700; font-size:17px; color:#8a5044; margin-bottom:4px;">${escHtml(title)}</div>
+        <div style="font-size:13px; color:var(--ink-soft); margin-bottom:12px;">${escHtml([ref, vessel].filter(Boolean).join(' \u2014 ') || 'This deal')}</div>
+        <div id="saveConflictText" style="font-size:14px; line-height:1.45; margin-bottom:16px;">${escHtml(text)}</div>
+        <div style="display:flex; gap:10px; justify-content:flex-end; align-items:center; flex-wrap:wrap;">
+          <button type="button" class="btn-ghost btn-sm" data-choice="cancel">Cancel</button>
+          ${deleted ? '' : '<button type="button" class="btn-ghost btn-sm" data-choice="reload">Open the saved version</button>'}
+          <button type="button" class="btn-primary btn-sm" data-choice="save">${deleted ? 'Save anyway' : 'Save mine anyway'}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const done = choice => { overlay.remove(); document.removeEventListener('keydown', onKey, true); resolve(choice); };
+    const onKey = e => { if(e.key === 'Escape'){ e.preventDefault(); done('cancel'); } };
+    document.addEventListener('keydown', onKey, true);
+    overlay.addEventListener('click', e => { if(e.target === overlay) done('cancel'); });
+    overlay.querySelectorAll('button[data-choice]').forEach(b => b.onclick = () => done(b.dataset.choice));
+    setTimeout(() => { const c = overlay.querySelector('button[data-choice="cancel"]'); if(c) c.focus(); }, 0);
+  });
+}
+// "Open the saved version": drop what's on screen and load the deal as it is
+// in the database now, staying on the same page.
+async function reloadSavedVersion(){
+  const id = currentOrderDbId;
+  if(!isRealUuid(id)) return;
+  const page = ['order','enquire','quote','supply','customer','invoice','summary'].find(p => {
+    const el = document.getElementById('orderPage' + cap(p)); return el && el.classList.contains('active');
+  }) || null;
+  orderIsDirty = false;
+  const t = beginOrderLoad();
+  showOrderOpeningOverlay('Opening the saved version\u2026');
+  try{
+    const opened = await loadOrderFromDatabase(id, t);
+    if(opened && page) switchOrderPage(page);
+  }catch(e){
+    console.error('TS: reloading the saved version failed', e);
+    if(isCurrentOrderLoad(t)) alert('Could not open the saved version \u2014 check your connection and try again. Nothing on screen was changed.');
+  }finally{
+    if(isCurrentOrderLoad(t)) hideOrderOpeningOverlay();
   }
 }
 // "Draft in Outlook" and "Copy for email" on every deal page also save the
@@ -6162,6 +6260,7 @@ async function loadOrderFromDatabase(id, ticket){
     commission: row.commission_pdf_path || null
   };
   const details = row.details || {};
+  loadedServerSavedAt = details.savedAt || null;
   // The top-level broker column is the reliable, backend-managed source of
   // truth - details.broker didn't exist at all until the Assigned Broker
   // feature was added, so for any order saved before then it would be
@@ -14642,6 +14741,7 @@ async function clearOrder(){
   currentSupplierInvoiceFilePath = null;
   currentSupplierInvoiceFileUploadedAt = null;
   lastSavedStateJson = null;
+  loadedServerSavedAt = null;
   orderIsDirty = false;
   orderStatusFlags = { awaitingPrices:false, quoted:false, supplierConfirmed:false, customerConfirmed:false, invoiced:false };
   manualStatusOverride = null;
