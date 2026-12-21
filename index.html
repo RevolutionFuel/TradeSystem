@@ -8986,7 +8986,7 @@ function productBlockCustomerHTML(b, idx){
 function productBlockInvoiceHTML(b, idx){
   const d = productBlockText(b);
   const label = d.isOther ? (d.name || 'Other Product') : (d.grade || 'Product');
-  const orderedQty = b.quantity ? `${formatNumberDisplay(quantityDisplayValue(b))} ${b.unit}` : '(not set on the Details page)';
+  const orderedQty = b.quantity ? `${formatNumberDisplay(quantityDisplayValue(b))} ${unitDisplay(b.unit)}` : '(not set on the Details page)';
   return `
     <div class="pb-head">
       <span class="pb-title">Product ${idx+1}: ${escHtml(label)}</span>
@@ -9238,10 +9238,22 @@ function radioOpt(blockId, field, value, label, current){
 // except units that contain an abbreviation, which keep their own casing -
 // "US Gallon", "MT" (John, 25 Nov: "us gallon" was appearing on the
 // invoice email and the Nominate/Confirm price lines).
+// How a unit is written in text (John, 21 Dec 2026): in lower case like
+// any other word ("12,000 litres", "5 pails", "US gallons"), keeping
+// abbreviations (US, MT) in capitals. Only the wording changes - the stored
+// names ("Litres", "US Gallons") stay as they are, since conversions and
+// unit kinds are keyed on them, and the unit pickers still list them.
+const UNIT_TEXT_SPECIAL = { 'Lumpsum': 'lump sum' };
+function unitDisplay(u){
+  if(!u) return u || '';
+  if(UNIT_TEXT_SPECIAL[u]) return UNIT_TEXT_SPECIAL[u];
+  return String(u).split(' ').map(w => /^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase()).join(' ');
+}
+// The singular form for "per ..." text: "per litre", "per US gallon".
 function unitInText(u){
   const one = singularUnit(u);
   if(!one) return one;
-  return /\b[A-Z]{2,}\b/.test(one) ? one : one.toLowerCase();
+  return unitDisplay(one);
 }
 function singularUnit(u){
   if(!u) return u;
@@ -9802,8 +9814,8 @@ function buildProfitSummaryHtmlForCurrentBlocks(costAdjustment){
   let bodyHtml = '';
   productRows.forEach(r=>{
     const qtyHtml = r.sameQty
-      ? `${formatNumberDisplay(r.saleQty)} ${escHtml(r.unit)}`
-      : `${formatNumberDisplay(r.saleQty)} ${escHtml(r.unit)} sell<br><span style="font-size:10.5px; color:#8a5a1a;">${formatNumberDisplay(r.buyQty)} ${escHtml(r.unit)} buy</span>`;
+      ? `${formatNumberDisplay(r.saleQty)} ${escHtml(unitDisplay(r.unit))}`
+      : `${formatNumberDisplay(r.saleQty)} ${escHtml(unitDisplay(r.unit))} sell<br><span style="font-size:10.5px; color:#8a5a1a;">${formatNumberDisplay(r.buyQty)} ${escHtml(unitDisplay(r.unit))} buy</span>`;
     // When the price is quoted in a different unit to the quantity (litres
     // ordered, priced per US gallon), show the converted quantity the line
     // total is actually based on, so it can be checked by eye.
@@ -9971,7 +9983,7 @@ function orderSummaryTableData(priceMode, filterToSupplierView){
     const excluded = useCost ? false : r.excluded;
     // Quantity and its unit shown together in one column (e.g. "100,000
     // Litres") rather than as two separate columns.
-    const qtyText = r.quantity ? `${formatNumberDisplay(r.quantity)}${r.unit ? ' '+r.unit : ''}` : '';
+    const qtyText = r.quantity ? `${formatNumberDisplay(r.quantity)}${r.unit ? ' '+unitDisplay(r.unit) : ''}` : '';
     const isPercentage = rowPriceUnit === '%';
     const priceNum = priceVal ? formatNumberDisplay(priceVal) : '';
     // Always shown (not just when it differs from the base unit), since
@@ -10055,7 +10067,7 @@ function commissionSummaryTableData(filterToSupplierView){
   const lines = [];
   const byCurrency = {}, byCurrencyMax = {};
   rows.forEach(r=>{
-    const qtyText = r.quantity ? `${formatNumberDisplay(r.quantity)}${r.unit ? ' '+r.unit : ''}` : '';
+    const qtyText = r.quantity ? `${formatNumberDisplay(r.quantity)}${r.unit ? ' '+unitDisplay(r.unit) : ''}` : '';
     const perUnitNum = formatNumberDisplay(r.margin.toFixed(4).replace(/\.?0+$/,''));
     const perText = 'per ' + unitInText(r.unit);
     // A range quantity means the commission total is itself a range (min
@@ -10261,15 +10273,15 @@ function buildPdfQuotationModel(docType, optionResolved){
   // ---- Panels: recipient, delivery, vessel (and the local agent)
   const panels = [];
   const label = isSupplier ? 'Supplier' : docType === 'customer' ? 'Order for' : 'Quotation for';
-  panels.push({ label, html: toLines.join('<br>'), addr: true, w: isConfirmation ? '0.85fr' : '1fr' });
+  panels.push({ label, html: toLines.join('<br>'), addr: true, w: '1fr' });
   if(isConfirmation){
     if(!multiPdf){
       const del = [];
       if(fv('port')) del.push(fact('Port', escHtml(fv('port'))));
       if(fv('portLocation')) del.push(fact('Location', escHtml(fv('portLocation'))));
       if(fv('eta')) del.push(fact('ETA', escHtml(getEtaDisplayText())));
-      if(fv('deliveryTime')) del.push(fact('Time of delivery', escHtml(fv('deliveryTime'))));
-      if(del.length) panels.push({ label: 'Delivery', html: factsHtml(del), w: '1.1fr' });
+      if(fv('deliveryTime')) del.push(fact('Time', escHtml(fv('deliveryTime'))));
+      if(del.length) panels.push({ label: 'Delivery', html: factsHtml(del), w: '1fr' });
     }
     // Always shown on confirmations, since a supplier needs IMO/flag/fitting
     // to actually deliver.
@@ -10279,7 +10291,7 @@ function buildPdfQuotationModel(docType, optionResolved){
     if(fv('vFlag')) ves.push(fact('Flag', escHtml(flagName(fv('vFlag')))));
     if(fv('vOwner')) ves.push(fact('Registered owner', escHtml(fv('vOwner'))));
     if(fv('vFitting')) ves.push(fact('Fuel fitting', escHtml(fv('vFitting'))));
-    if(ves.length) panels.push({ label: 'Vessel', html: factsHtml(ves), w: '1.1fr' });
+    if(ves.length) panels.push({ label: 'Vessel', html: factsHtml(ves), w: '1fr' });
   } else {
     const req = [];
     if(vesselName) req.push(fact('Vessel', escHtml(vesselName)));
@@ -10314,7 +10326,7 @@ function buildPdfQuotationModel(docType, optionResolved){
     customer: '<b>Order confirmation \u2014 not an invoice.</b> Please do not pay against this document; our invoice will follow delivery.'
   };
   const firstPage = `${notices[docType] ? `<div class="notice"><span class="i">i</span><span>${notices[docType]}</span></div>` : ''}
-    <div class="panels" style="grid-template-columns:${panels.map(p => p.w).join(' ')}">${panels.map((p, i) => `<div><div class="label"><span class="num">${i + 1}</span>${escHtml(p.label)}</div><div class="box${p.addr ? ' addr' : ''}">${p.html || '&nbsp;'}</div></div>`).join('')}</div>
+    <div class="panels" style="grid-template-columns:repeat(${panels.length}, minmax(0, 1fr))">${panels.map((p, i) => `<div><div class="label"><span class="num">${i + 1}</span>${escHtml(p.label)}</div><div class="box${p.addr ? ' addr' : ''}">${p.html || '&nbsp;'}</div></div>`).join('')}</div>
     ${agentHtml}`;
   block(firstPage, { first: true });
 
@@ -11255,7 +11267,7 @@ function computeInvoiceData(forceType){
       if(excluded) anyExcluded = true;
       const lineQty = (converted && qtyInPrice !== null) ? parseFloat(qtyInPrice.toFixed(3)) : qtyNum;
       const lineUnit = (converted && qtyInPrice !== null) ? priceUnit : unit;
-      const orderedNote = (converted && qtyInPrice !== null && qtyNum !== null) ? `${formatNumberDisplay(String(qtyNum))} ${unit}` : '';
+      const orderedNote = (converted && qtyInPrice !== null && qtyNum !== null) ? `${formatNumberDisplay(String(qtyNum))} ${unitDisplay(unit)}` : '';
       rows.push({label, spec, qty: lineQty, unit: lineUnit, unitPrice, amount, excluded, currency: b.currency, orderedNote});
       productRows.push({label, qty: qtyNum, unit, convertedQty: orderedNote ? lineQty : null, convertedUnit: orderedNote ? priceUnit : ''});
 
@@ -11396,7 +11408,7 @@ function buildInvoicePdfHtml(plan){
       <td class="prod">${escHtml(r.label)}</td>
       <td class="spec">${escHtml(r.spec || '')}</td>
       <td class="r">${fmtQty(r)}</td>
-      <td class="u">${escHtml(r.unit || '')}</td>
+      <td class="u">${escHtml(unitDisplay(r.unit))}</td>
       <td class="r">${fmtPrice(r)}</td>
       <td class="r">${fmtAmount(r)}</td></tr>`;
   };
@@ -12059,8 +12071,8 @@ function renderInvoicePreviewOnly(){
     const d = productBlockText(b);
     const label = d.isOther ? (d.name||'Other Product') : (d.grade||'Product');
     const finalQty = b.finalQuantity || b.quantity;
-    let line = finalQty ? `${formatNumberDisplay(finalQty)} ${b.unit}` : '(no quantity set)';
-    if(b.finalBuySplit && b.finalBuyQuantity) line += ` sell-side / ${formatNumberDisplay(b.finalBuyQuantity)} ${b.unit} buy-side`;
+    let line = finalQty ? `${formatNumberDisplay(finalQty)} ${unitDisplay(b.unit)}` : '(no quantity set)';
+    if(b.finalBuySplit && b.finalBuyQuantity) line += ` sell-side / ${formatNumberDisplay(b.finalBuyQuantity)} ${unitDisplay(b.unit)} buy-side`;
     rows.push(`<div class="pb-summary-row"><span class="pb-summary-label">${escHtml(label)}:</span> ${escHtml(line)}</div>`);
   });
   const invIdx = invType === 'commission' ? null : docOptionIndices('nominated');
@@ -12720,14 +12732,14 @@ function productBlockText(b, htmlMode, compact){
     }
     if(b.customSpecNotes) specs.push(['Notes', b.customSpecNotes]);
     const deliveryText = b.delivery==='__custom' ? b.deliveryCustom : b.delivery;
-    return {grade, specs, specsAttached:b.specsAttached, quantity:quantityDisplayValue(b), unit:b.unit, tolerance: isToleranceEnabled(b) ? b.tolerance : '',
+    return {grade, specs, specsAttached:b.specsAttached, quantity:quantityDisplayValue(b), unit:unitDisplay(b.unit), tolerance: isToleranceEnabled(b) ? b.tolerance : '',
       delivery:deliveryText, mastersReq:b.mastersReq, currency:b.currency, sellingPrice:b.sellingPrice, sellingPriceUnit:b.sellingPriceUnit||b.unit, sellingPriceDelivered:b.sellingPriceDelivered,
       costPrice:b.costPrice, costCurrency:b.costCurrency||b.currency, costPriceUnit:b.costPriceUnit||b.unit, fees:b.fees.filter(f=>f.description||f.amount), costFees:(b.costFees||[]).filter(f=>f.description||f.amount)};
   } else {
     const name = b.otherProductName==='__custom' ? b.otherProductCustom : b.otherProductName;
     const specs = [];
     if(b.customSpecNotes) specs.push(['Notes', b.customSpecNotes]);
-    return {isOther:true, name, specs, specsAttached:b.specsAttached, quantity:quantityDisplayValue(b), unit:b.unit, currency:b.currency, sellingPrice:b.sellingPrice, sellingPriceUnit:b.sellingPriceUnit||b.unit,
+    return {isOther:true, name, specs, specsAttached:b.specsAttached, quantity:quantityDisplayValue(b), unit:unitDisplay(b.unit), currency:b.currency, sellingPrice:b.sellingPrice, sellingPriceUnit:b.sellingPriceUnit||b.unit,
       costPrice:b.costPrice, costCurrency:b.costCurrency||b.currency, costPriceUnit:b.costPriceUnit||b.unit, fees:b.fees.filter(f=>f.description||f.amount), costFees:(b.costFees||[]).filter(f=>f.description||f.amount)};
   }
 }
@@ -13224,7 +13236,7 @@ function buildPlainText(){
         buildOrderSummaryRows().forEach(r=>{
           const prefix = r.indent ? '  - ' : '- ';
           let line = prefix + r.label;
-          if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+r.unit : '');
+          if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+unitDisplay(r.unit) : '');
           if(r.sellingPrice){
             line += ' @ ' + formatNumberDisplay(r.sellingPrice);
             if(r.sellingPriceUnit && r.sellingPriceUnit !== r.unit) line += ' per ' + unitInText(r.sellingPriceUnit);
@@ -13689,7 +13701,7 @@ function buildSupplyPlainText(){
       const byCurrency = {};
       rows.forEach(r=>{
         let line = '- ' + r.label;
-        if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+r.unit : '');
+        if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+unitDisplay(r.unit) : '');
         if(brokered){
           if(r.sellingPrice) line += ' @ ' + formatNumberDisplay(r.sellingPrice) + ' per ' + unitInText(r.sellingPriceUnit);
           line += ' = ' + r.currency + ' ' + formatNumberDisplay(r.sellingSubTotal.toFixed(2));
@@ -13713,7 +13725,7 @@ function buildSupplyPlainText(){
         const byCurrency = {};
         commissionRows.forEach(r=>{
           let line = '- ' + r.label + ' Commission';
-          if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+r.unit : '');
+          if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+unitDisplay(r.unit) : '');
           line += ' @ ' + r.currency + ' ' + formatNumberDisplay(r.margin.toFixed(4).replace(/\.?0+$/,'')) + ' per ' + unitInText(r.unit);
           line += ' = ' + r.currency + ' ' + formatNumberDisplay(r.profit.toFixed(2));
           lines.push(line);
@@ -14222,7 +14234,7 @@ function buildCustomerPlainText(){
         const byCurrency = {};
         rows.forEach(r=>{
           let line = '- ' + r.label;
-          if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+r.unit : '');
+          if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+unitDisplay(r.unit) : '');
           if(r.sellingPrice) line += ' @ ' + formatNumberDisplay(r.sellingPrice) + (r.sellingPriceUnit && r.sellingPriceUnit !== '%' ? ' per ' + unitInText(r.sellingPriceUnit) : (r.sellingPriceUnit==='%' ? '%' : ''));
           line += ' = ' + r.currency + ' ' + formatNumberDisplay(r.sellingSubTotal.toFixed(2));
           lines.push(line);
