@@ -1718,10 +1718,6 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
                 <div class="hint">Matches whatever's ticked on the Quote page by default — stored separately here, so changing one doesn't affect the other.</div>
               </fieldset>
 
-              <fieldset>
-                <legend>Conditions of sale</legend>
-                <div class="opt-group" id="custConditionsGroup"></div>
-              </fieldset>
               </div>
             </details>
             <details class="form-sec" data-sec="cust-wording" data-default-open="0">
@@ -2315,11 +2311,13 @@ const SUPPLY_NOTES_SEED = [
 // Conditions of Sale — customer-facing commercial terms, shown on Quote and
 // Customer Confirmation only. All ticked by default. Fixed list (no custom
 // add), unlike the Operational Notes above.
+// Every customer confirmation carries all of these, in this order, the
+// first two in bold (John, 21 Dec 2026) - there's no longer a chooser.
 const CONDITIONS_OF_SALE_SEED = [
+  {text:"The buyer agrees to be bound by Revolution Fuel's Terms and Conditions of Sale at www.revolutionfuel.com/terms.", def:true, emph:true},
+  {text:"Payment must be cleared to the seller's account within the credit terms specified above. In the event that payment is not received within the agreed terms then the seller reserves the right to charge additional interest at 2.8% per 30-day period, and pro rata for any part thereof.", def:true, emph:true},
   {text:"Product(s) will meet the specifications of the grades listed above. It is the buyer's responsibility to ensure that the product(s) meet the legal requirements for use on the vessel in the areas the product(s) will be used, and that they meet any requirements set out by the equipment manufacturers.", def:true},
   {text:"Prices are valid for the delivery date(s) and quantities specified above. If the delivery falls outside the specified delivery date(s), the seller reserves the right to amend the price or delivery conditions, terminate this contract and charge cancellation fees. If the ordered quantity cannot be received, the seller reserves the right to amend the price or charge additional fees, and if a quantity greater than ordered is received, to amend the price applicable to the additional quantity.", def:true},
-  {text:"Payment must be cleared to the seller's account within the credit terms specified above. In the event that payment is not received within the agreed terms then the seller reserves the right to charge additional interest at 2.8% per 30-day period, and pro rata for any part thereof.", def:true},
-  {text:"The buyer agrees to be bound by Revolution Fuel's Terms and Conditions of Sale at www.revolutionfuel.com/terms.", def:true},
   {text:"In the event of any conflicts between the provisions of this agreement and Revolution Fuel's terms and conditions, then the provisions herein shall apply.", def:true}
 ];
 
@@ -4623,10 +4621,13 @@ function onCustConditionToggle(cb){
   renderCustomer();
 }
 function getCustCheckedConditions(){
-  const boxes = document.querySelectorAll('#custConditionsGroup input[type=checkbox]');
-  const out = [];
-  boxes.forEach(cb=>{ if(cb.checked) out.push(CONDITIONS_OF_SALE[parseInt(cb.dataset.condIdx)].text); });
-  return out;
+  return CONDITIONS_OF_SALE_SEED.map(c => c.text);
+}
+// The conditions shown in bold: the Terms and Conditions of Sale and the
+// late-payment interest clause.
+function isEmphasisedCondition(text){
+  const c = CONDITIONS_OF_SALE_SEED.find(x => x.text === text);
+  return !!(c && c.emph);
 }
 /* ===================== SUPPLY CONFIRMATION: OPERATIONAL NOTES (own, separate list) ===================== */
 function renderSupNotesGroup(){
@@ -10690,15 +10691,12 @@ function buildPdfQuotationModel(docType, optionResolved){
     block(`<div class="terms"><span class="num">\u00a7</span><p>Revolution Fuel expects all of its suppliers and partners to meet the standards set out in the Revolution Fuel Supplier and Partner Code of Conduct, available at <a href="${COMMERCIAL_PDF_SUPPLIER_CODE_URL}">${COMMERCIAL_PDF_SUPPLIER_CODE_TEXT}</a>. By confirming this order, the supplier agrees to adhere to the Code in supplying the products and services above.</p></div>`);
   }
   if(conditions.length){
-    // The clause binding the buyer to the Terms and Conditions of Sale leads
-    // the section on a full line of its own (John, 21 Dec 2026); the rest
-    // are numbered in two columns under it.
-    const isTermsClause = c => /revolutionfuel\.com\/terms/i.test(c);
-    const lead = conditions.filter(isTermsClause), rest = conditions.filter(c => !isTermsClause(c));
+    // One numbered list, Terms and Conditions first and the interest clause
+    // second, both in bold (John, 21 Dec 2026).
     block(`<h2>Conditions of sale</h2>`, { keepWithNext: true });
-    if(lead.length) block(`<div class="terms lead"><span class="num">\u00a7</span><p>${lead.map(c => linkifyConditionTerms(escHtml(c))).join(' ')}</p></div>`, { keepWithNext: rest.length > 0 });
-    if(rest.length) block(`<ol class="cond">${rest.map(c => `<li>${linkifyConditionTerms(escHtml(c))}</li>`).join('')}</ol>`);
+    block(`<ol class="cond">${conditions.map(c => `<li${isEmphasisedCondition(c) ? ' class="em"' : ''}>${linkifyConditionTerms(escHtml(c))}</li>`).join('')}</ol>`);
   }
+
 
   const kindClass = isSupplier ? 'supplier' : 'purple';
   const logo = isSupplier ? pdfLogoSrc() : pdfLogoGoldSrc();
@@ -10836,12 +10834,12 @@ function renderCommercialPdfHtml(model, plan){
   ul.clean{ list-style:none; }
   ul.clean li{ position:relative; padding-left:3.2mm; margin-bottom:calc(0.8mm + 1mm * var(--s)); font-size:7.3pt; line-height:1.33; color:#2D2C37; }
   ul.clean li:before{ content:""; position:absolute; left:0.4mm; top:1.45mm; width:1.3mm; height:1.3mm; border-radius:50%; background:var(--acc); }
-  ol.cond{ counter-reset:c; list-style:none; columns:2; column-gap:5mm; }
-  ol.cond li{ counter-increment:c; position:relative; padding-left:4.6mm; margin-bottom:calc(0.8mm + 1mm * var(--s)); font-size:6.9pt; line-height:1.28; color:#2D2C37; break-inside:avoid; }
+  ol.cond{ counter-reset:c; list-style:none; }
+  ol.cond li{ counter-increment:c; position:relative; padding-left:4.6mm; margin-bottom:calc(0.8mm + 1mm * var(--s)); font-size:7.3pt; line-height:1.33; color:#2D2C37; break-inside:avoid; }
+  ol.cond li.em{ font-weight:600; color:#1F064F; }
   ol.cond li:before{ content:counter(c); position:absolute; left:0; top:0.2mm; width:3.3mm; height:3.3mm; border-radius:50%; background:var(--tint-line); color:var(--tint-fg); font-size:5.8pt; font-weight:700; display:flex; align-items:center; justify-content:center; }
   a{ color:#1F064F; font-weight:600; text-decoration:none; border-bottom:0.3mm solid var(--link); }
   .terms{ border:0.3mm solid #DFDEE7; border-radius:2mm; padding:calc(2mm + 1.2mm * var(--s)) 3mm; font-size:7.3pt; line-height:1.34; color:#2D2C37; display:flex; gap:2.4mm; }
-  .terms.lead{ border-color:var(--tint-line); background:var(--tint); color:#1F064F; font-weight:600; font-size:7.8pt; align-items:center; margin-bottom:calc(2mm + 1.4mm * var(--s)); }
   .foot{ border-top:0.6mm solid var(--rule); padding-top:2mm; display:flex; justify-content:space-between; align-items:flex-end; gap:5mm; font-size:6.9pt; color:#62626E; margin-top:3mm; }
   .foot b{ color:#1F064F; font-weight:600; }
   .foot .pg{ font-weight:600; color:#1F064F; white-space:nowrap; }
@@ -14483,7 +14481,8 @@ function buildCustomerEmailHtml(){
   const custConditions = getCustCheckedConditions();
   if(custConditions.length){
     parts.push(heading('Conditions of sale'));
-    parts.push(notesUl(custConditions.map(c=>escHtml(c))));
+    // Numbered, in the confirmation's order, the first two in bold.
+    parts.push(`<ol class="notes-list" style="${TXT} margin:0; padding-left:20pt; mso-margin-top-alt:0; mso-margin-bottom-alt:0;">${custConditions.map(c=>`<li style="${LI_STYLE}">${isEmphasisedCondition(c) ? `<b>${escHtml(c)}</b>` : escHtml(c)}</li>`).join('')}</ol>`);
     parts.push(blank());
   }
 
@@ -14629,7 +14628,7 @@ function buildCustomerPlainText(){
   const custConditions = getCustCheckedConditions();
   if(custConditions.length){
     lines.push('Conditions of Sale:');
-    custConditions.forEach(c=>lines.push('- '+c));
+    custConditions.forEach((c, k)=>lines.push((k + 1) + '. '+c));
     lines.push('');
   }
 
