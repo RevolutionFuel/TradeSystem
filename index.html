@@ -10223,7 +10223,18 @@ function orderSummaryTableData(priceMode, filterToSupplierView){
     const subNum = hasSub ? (hasMax
         ? `${formatNumberDisplay(subTotalVal.toFixed(2))} - ${formatNumberDisplay(maxSubTotalVal.toFixed(2))}`
         : formatNumberDisplay(subTotalVal.toFixed(2))) : '';
-    lines.push({ indent: r.indent, label: r.label, block: r.block || null, qtyText, isPercentage, priceNum, perText,
+    // Quantity in a different unit from the price (12,000 litres at a price
+    // per US gallon): the quantity in the price's unit, for the documents to
+    // show under it (John, 21 Dec 2026). Product lines only.
+    let qtyConvText = '';
+    const b = r.block;
+    if(!r.indent && b && rowPriceUnit && !isPercentage && rowPriceUnit !== 'Lumpsum' && r.unit && rowPriceUnit !== r.unit){
+      const factor = useCost ? b.costConversionFactor : b.sellingConversionFactor;
+      const qMin = qtyInUnit(b.quantity, b.unit, rowPriceUnit, factor);
+      const qMax = (b.quantityRange && b.maxQuantity) ? qtyInUnit(b.maxQuantity, b.unit, rowPriceUnit, factor) : null;
+      if(qMin !== null) qtyConvText = `${formatConvertedQty(qMin)}${qMax !== null ? ' - ' + formatConvertedQty(qMax) : ''} ${unitDisplay(rowPriceUnit)}`;
+    }
+    lines.push({ indent: r.indent, label: r.label, block: r.block || null, qtyText, qtyConvText, isPercentage, priceNum, perText,
       currency: rowCurrency, subNum, excluded });
     if(hasSub){
       byCurrency[rowCurrency] = (byCurrency[rowCurrency]||0) + subTotalVal;
@@ -10575,7 +10586,7 @@ function buildPdfQuotationModel(docType, optionResolved){
       const curPrefix = oneCur ? '' : escHtml(l.currency) + ' ';
       const price = l.priceNum ? (l.isPercentage ? `${escHtml(l.priceNum)}%` : `${curPrefix}${rangeBreak(escHtml(l.priceNum))}${l.perText ? ` <span class="per">${escHtml(l.perText)}</span>` : ''}`) : '';
       const sub = l.excluded ? '<span class="excl">\u2014 *</span>' : (l.subNum ? `${curPrefix}${rangeBreak(escHtml(l.subNum))}` : '');
-      let html = `<tr class="${l.indent ? 'fee' : ''}"><td class="n">${l.indent ? '' : `<span class="num">${++no}</span>`}</td><td class="p">${escHtml(l.label)}</td><td class="r">${rangeBreak(escHtml(l.qtyText))}</td><td class="r">${price}</td><td class="r">${sub}</td></tr>`;
+      let html = `<tr class="${l.indent ? 'fee' : ''}"><td class="n">${l.indent ? '' : `<span class="num">${++no}</span>`}</td><td class="p">${escHtml(l.label)}</td><td class="r">${rangeBreak(escHtml(l.qtyText))}${l.qtyConvText ? `<div class="conv">= ${rangeBreak(escHtml(l.qtyConvText))}</div>` : ''}</td><td class="r">${price}</td><td class="r">${sub}</td></tr>`;
       if(!l.indent && l.block && specBlocks){
         const items = pdfProductSpecItems(l.block, docType);
         if(items.length){
@@ -10775,6 +10786,7 @@ function renderCommercialPdfHtml(model, plan){
   ul.specs li{ position:relative; padding-left:3mm; line-height:1.34; margin-top:calc(0.15mm + 0.35mm * var(--s)); }
   ul.specs li:before{ content:""; position:absolute; left:0.5mm; top:1.35mm; width:1mm; height:1mm; border-radius:50%; background:#A9A8B5; }
   .per{ color:#62626E; }
+  .conv{ color:#62626E; font-size:7.3pt; margin-top:0.3mm; }
   .excl{ color:#B3492E; }
   .tnote{ font-size:7.6pt; margin-top:1.4mm; }
   .cont{ font-size:7.4pt; color:#62626E; text-align:right; margin-top:1.4mm; font-style:italic; }
