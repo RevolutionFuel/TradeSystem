@@ -2893,7 +2893,7 @@ function base64ToBlob(base64, contentType){
 // saved (a real database id exists) — stores the result permanently against
 // it, so it can be viewed again later from the Summary tab. Returns
 // {ok, path, size, pdfBase64}.
-async function generatePdfViaBackend(docType, html){
+async function generatePdfViaBackend(docType, html, orderIdOverride){
   if(!window.TS || !window.TS.getClient) throw new Error('Database connection not available.');
   const client = window.TS.getClient();
   const { data: { session } } = await client.auth.getSession();
@@ -2916,7 +2916,7 @@ async function generatePdfViaBackend(docType, html){
     // its own separate document rather than overwriting one another under
     // one generic "invoice" file - detected here so every existing caller
     // of this function needs no changes at all.
-    body: JSON.stringify({ orderId: currentOrderDbId, docType, invoiceType: docType === 'invoice' ? getInvoiceType() : null, interestLetter: (docType === 'invoice' && getInvoiceType() === 'interest') ? interestInvoiceLetter : null, html: cleanedHtml })
+    body: JSON.stringify({ orderId: orderIdOverride || currentOrderDbId, docType, invoiceType: docType === 'invoice' ? getInvoiceType() : null, interestLetter: (docType === 'invoice' && getInvoiceType() === 'interest') ? interestInvoiceLetter : null, html: cleanedHtml })
   });
   let res;
   try{
@@ -2980,6 +2980,29 @@ function resetAttachSpecsBoxes(){
   syncAttachSpecsBox('quote');
   syncAttachSpecsBox('customer');
 }
+// A copy of each quote or confirmation as it's sent - Draft in Outlook
+// without the PDF attached, or Copy - stored against the deal like any
+// other generated PDF, so its Summary can open what was sent (John, 21 Dec
+// 2026). Runs in the background once the email is done and never gets in
+// the way: a failure is only logged. The document is built straight away
+// and stored against the deal it was built for, even if another deal is
+// opened meanwhile.
+const SENT_PDF_DOC_TYPES = ['quotation', 'supplier', 'customer'];
+async function storeSentPdf(docType){
+  if(!SENT_PDF_DOC_TYPES.includes(docType)) return;
+  const orderId = currentOrderDbId;
+  if(!isRealUuid(orderId) || !window.TS || !window.TS.getClient) return;
+  try{
+    const html = await layoutPdfQuotationHtml(docType);
+    const result = await generatePdfViaBackend(docType, html, orderId);
+    if(result && result.path && currentOrderDbId === orderId){
+      lastStoredPdfPaths[docType] = result.path;
+      if(document.getElementById('summaryContent')) renderSummary();
+    }
+  }catch(e){
+    console.warn('TS: could not keep a copy of the sent ' + docType + ' PDF', e);
+  }
+}
 async function draftInOutlookGeneric(opts){
   if(!graphAccount){
     await saveOrderForEmailAction();
@@ -3012,6 +3035,7 @@ async function draftInOutlookGeneric(opts){
     const attachments = [];
     const attachCb = opts.attachCheckboxId ? document.getElementById(opts.attachCheckboxId) : null;
     const shouldAttachPdf = opts.alwaysAttachPdf || (attachCb && attachCb.checked);
+    let pdfStoredWithDraft = false;
     if(shouldAttachPdf && opts.pdfDocType){
       if(btn) btn.textContent = 'Generating PDF...';
       try{
@@ -3024,7 +3048,7 @@ async function draftInOutlookGeneric(opts){
           contentType: 'application/pdf',
           contentBytes: result.pdfBase64
         });
-        if(result.path){ lastStoredPdfPaths[storageKeyFor(opts.pdfDocType)] = result.path; if(document.getElementById('summaryContent')) renderSummary(); }
+        if(result.path){ lastStoredPdfPaths[storageKeyFor(opts.pdfDocType)] = result.path; if(document.getElementById('summaryContent')) renderSummary(); pdfStoredWithDraft = true; }
       }catch(e){
         console.error('TS: PDF attachment generation failed', e);
         const proceed = confirm('Could not generate the PDF to attach (' + (e && e.message ? e.message : 'unknown error') + ').\n\nCreate the draft anyway, without the attachment?');
@@ -3131,6 +3155,8 @@ async function draftInOutlookGeneric(opts){
       throw new Error('Graph API returned ' + res.status + ': ' + errText.slice(0, 300));
     }
     const created = await res.json();
+    // No PDF went with the email: still keep a copy of what was sent.
+    if(!pdfStoredWithDraft) storeSentPdf(opts.pdfDocType);
     const openCb = document.getElementById(opts.openCheckboxId);
     // Reset the button before opening a new tab, not after — opening a tab
     // can background this one, and some mobile browsers throttle JS in a
@@ -14346,6 +14372,7 @@ async function copyRich(){
   }
   // Copied first (the clipboard needs the click itself), then saved.
   await saveOrderForEmailAction();
+  storeSentPdf('quotation');
 }
 async function copyPlain(){
   if(confirmProgressStatus('quote')) markStatus('quoted');
@@ -14353,6 +14380,7 @@ async function copyPlain(){
   catch(e){ selectPreviewForManualCopy(); }
   // Copied first (the clipboard needs the click itself), then saved.
   await saveOrderForEmailAction();
+  storeSentPdf('quotation');
 }
 function flash(id){
   const el = document.getElementById(id);
@@ -14412,6 +14440,7 @@ async function copySupplyRich(){
   }
   // Copied first (the clipboard needs the click itself), then saved.
   await saveOrderForEmailAction();
+  storeSentPdf('supplier');
 }
 async function copySupplyPlain(){
   markSupplierConfirmedForCurrentView();
@@ -14419,6 +14448,7 @@ async function copySupplyPlain(){
   catch(e){ selectSupplyForManualCopy(); }
   // Copied first (the clipboard needs the click itself), then saved.
   await saveOrderForEmailAction();
+  storeSentPdf('supplier');
 }
 function selectSupplyForManualCopy(){
   markSupplierConfirmedForCurrentView();
@@ -14465,6 +14495,7 @@ async function copyCustomerRich(){
   }
   // Copied first (the clipboard needs the click itself), then saved.
   await saveOrderForEmailAction();
+  storeSentPdf('customer');
 }
 async function copyCustomerPlain(){
   confirmCustomerAndAssignOrderNumber();
@@ -14472,6 +14503,7 @@ async function copyCustomerPlain(){
   catch(e){ selectCustomerForManualCopy(); }
   // Copied first (the clipboard needs the click itself), then saved.
   await saveOrderForEmailAction();
+  storeSentPdf('customer');
 }
 function selectCustomerForManualCopy(){
   confirmCustomerAndAssignOrderNumber();
