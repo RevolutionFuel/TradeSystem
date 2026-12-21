@@ -10226,15 +10226,20 @@ function orderSummaryTableData(priceMode, filterToSupplierView){
     // Quantity in a different unit from the price (12,000 litres at a price
     // per US gallon): the quantity in the price's unit, for the documents to
     // show under it (John, 21 Dec 2026). Product lines only.
-    let qtyConvText = '';
+    let qtyConvText = '', priceConvNum = '', priceConvPer = '';
     const b = r.block;
     if(!r.indent && b && rowPriceUnit && !isPercentage && rowPriceUnit !== 'Lumpsum' && r.unit && rowPriceUnit !== r.unit){
       const factor = useCost ? b.costConversionFactor : b.sellingConversionFactor;
       const qMin = qtyInUnit(b.quantity, b.unit, rowPriceUnit, factor);
       const qMax = (b.quantityRange && b.maxQuantity) ? qtyInUnit(b.maxQuantity, b.unit, rowPriceUnit, factor) : null;
       if(qMin !== null) qtyConvText = `${formatConvertedQty(qMin)}${qMax !== null ? ' - ' + formatConvertedQty(qMax) : ''} ${unitDisplay(rowPriceUnit)}`;
+      // And the price per unit of the quantity (USD 4.285 per US gallon =
+      // USD 1.132 per litre), to 4 decimal places at most.
+      const pv = parseNum(priceVal), fv1 = parseNum(factor);
+      if(pv !== null && fv1 !== null) priceConvNum = formatNumberDisplay(String(parseFloat((pv * fv1).toFixed(4))));
+      if(priceConvNum) priceConvPer = 'per ' + unitInText(r.unit);
     }
-    lines.push({ indent: r.indent, label: r.label, block: r.block || null, qtyText, qtyConvText, isPercentage, priceNum, perText,
+    lines.push({ indent: r.indent, label: r.label, block: r.block || null, qtyText, qtyConvText, priceConvNum, priceConvPer, isPercentage, priceNum, perText,
       currency: rowCurrency, subNum, excluded });
     if(hasSub){
       byCurrency[rowCurrency] = (byCurrency[rowCurrency]||0) + subTotalVal;
@@ -10584,7 +10589,8 @@ function buildPdfQuotationModel(docType, optionResolved){
     let no = 0;
     data.lines.forEach(l => {
       const curPrefix = oneCur ? '' : escHtml(l.currency) + ' ';
-      const price = l.priceNum ? (l.isPercentage ? `${escHtml(l.priceNum)}%` : `${curPrefix}${rangeBreak(escHtml(l.priceNum))}${l.perText ? ` <span class="per">${escHtml(l.perText)}</span>` : ''}`) : '';
+      const price = (l.priceNum ? (l.isPercentage ? `${escHtml(l.priceNum)}%` : `${curPrefix}${rangeBreak(escHtml(l.priceNum))}${l.perText ? ` <span class="per">${escHtml(l.perText)}</span>` : ''}`) : '')
+        + (l.priceNum && l.priceConvNum ? `<div class="conv">= ${curPrefix}${escHtml(l.priceConvNum)} ${escHtml(l.priceConvPer)}</div>` : '');
       const sub = l.excluded ? '<span class="excl">\u2014 *</span>' : (l.subNum ? `${curPrefix}${rangeBreak(escHtml(l.subNum))}` : '');
       let html = `<tr class="${l.indent ? 'fee' : ''}"><td class="n">${l.indent ? '' : `<span class="num">${++no}</span>`}</td><td class="p">${escHtml(l.label)}</td><td class="r">${rangeBreak(escHtml(l.qtyText))}${l.qtyConvText ? `<div class="conv">= ${rangeBreak(escHtml(l.qtyConvText))}</div>` : ''}</td><td class="r">${price}</td><td class="r">${sub}</td></tr>`;
       if(!l.indent && l.block && specBlocks){
