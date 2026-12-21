@@ -10188,6 +10188,42 @@ function buildProfitSummaryHtmlForCurrentBlocks(costAdjustment){
 // the email table below and the PDF documents (buildPdfQuotationModel), so
 // the two can never disagree. Each line carries its parts unformatted-for-
 // HTML (escaping happens where they're rendered).
+// Quantity in a different unit from the price (12,000 litres at a price per
+// US gallon): the quantity in the price's unit ("3,170.076 US gallons") and
+// the price per unit of the quantity ("1.132", "per litre"), up to 4
+// decimals (John, 21 Dec 2026). Product rows of buildOrderSummaryRows()
+// only; useCost picks the purchase side. Null when there's nothing to show.
+// Plain-text emails: " (3,170.076 US gallons)" after the quantity and
+// " (1.132 per litre)" after the price.
+function plainQtyConv(r, useCost){ const c = summaryUnitConversion(r, useCost); return c ? ` (${c.qtyText})` : ''; }
+function plainPriceConv(r, useCost){ const c = summaryUnitConversion(r, useCost); return c && c.priceNum ? ` (${c.priceNum} ${c.pricePer})` : ''; }
+// Product sections of the emails: the same conversions for a product block,
+// in brackets after its quantity and price (John, 21 Dec 2026).
+function blockUnitConversion(b, useCost){
+  return summaryUnitConversion({ block: b, indent: 0, unit: b.unit,
+    sellingPrice: b.sellingPrice, sellingPriceUnit: b.sellingPriceUnit || b.unit, currency: b.currency,
+    buyingPrice: b.costPrice, buyingPriceUnit: b.costPriceUnit || b.unit, buyingCurrency: b.costCurrency || b.currency }, useCost);
+}
+function blockQtyConv(b, useCost){ const c = blockUnitConversion(b, useCost); return c ? ` (${c.qtyText})` : ''; }
+function blockPriceConv(b, useCost){ const c = blockUnitConversion(b, useCost); return c && c.priceNum ? ` (${c.currency} ${c.priceNum} ${c.pricePer})` : ''; }
+function summaryUnitConversion(r, useCost){
+  const b = r && r.block;
+  if(!b || r.indent) return null;
+  const priceUnit = useCost ? r.buyingPriceUnit : r.sellingPriceUnit;
+  const priceVal = useCost ? r.buyingPrice : r.sellingPrice;
+  if(!priceUnit || priceUnit === '%' || priceUnit === 'Lumpsum' || !r.unit || priceUnit === r.unit) return null;
+  const factor = useCost ? b.costConversionFactor : b.sellingConversionFactor;
+  const qMin = qtyInUnit(b.quantity, b.unit, priceUnit, factor);
+  if(qMin === null) return null;
+  const qMax = (b.quantityRange && b.maxQuantity) ? qtyInUnit(b.maxQuantity, b.unit, priceUnit, factor) : null;
+  const pv = parseNum(priceVal), fv1 = parseNum(factor);
+  const priceNum = (pv !== null && fv1 !== null) ? formatNumberDisplay(String(parseFloat((pv * fv1).toFixed(4)))) : '';
+  return {
+    qtyText: `${formatConvertedQty(qMin)}${qMax !== null ? ' - ' + formatConvertedQty(qMax) : ''} ${unitDisplay((qMax === null && Math.abs(qMin - 1) < 1e-9) || /s$/i.test(priceUnit) || priceUnit === 'MT' ? priceUnit : priceUnit + 's')}`,
+    priceNum, pricePer: priceNum ? 'per ' + unitInText(r.unit) : '',
+    currency: useCost ? (r.buyingCurrency || r.currency) : r.currency
+  };
+}
 function orderSummaryTableData(priceMode, filterToSupplierView){
   priceMode = priceMode === 'cost' ? 'cost' : 'selling';
   const rows = buildOrderSummaryRows(filterToSupplierView);
@@ -10223,22 +10259,8 @@ function orderSummaryTableData(priceMode, filterToSupplierView){
     const subNum = hasSub ? (hasMax
         ? `${formatNumberDisplay(subTotalVal.toFixed(2))} - ${formatNumberDisplay(maxSubTotalVal.toFixed(2))}`
         : formatNumberDisplay(subTotalVal.toFixed(2))) : '';
-    // Quantity in a different unit from the price (12,000 litres at a price
-    // per US gallon): the quantity in the price's unit, for the documents to
-    // show under it (John, 21 Dec 2026). Product lines only.
-    let qtyConvText = '', priceConvNum = '', priceConvPer = '';
-    const b = r.block;
-    if(!r.indent && b && rowPriceUnit && !isPercentage && rowPriceUnit !== 'Lumpsum' && r.unit && rowPriceUnit !== r.unit){
-      const factor = useCost ? b.costConversionFactor : b.sellingConversionFactor;
-      const qMin = qtyInUnit(b.quantity, b.unit, rowPriceUnit, factor);
-      const qMax = (b.quantityRange && b.maxQuantity) ? qtyInUnit(b.maxQuantity, b.unit, rowPriceUnit, factor) : null;
-      if(qMin !== null) qtyConvText = `${formatConvertedQty(qMin)}${qMax !== null ? ' - ' + formatConvertedQty(qMax) : ''} ${unitDisplay(rowPriceUnit)}`;
-      // And the price per unit of the quantity (USD 4.285 per US gallon =
-      // USD 1.132 per litre), to 4 decimal places at most.
-      const pv = parseNum(priceVal), fv1 = parseNum(factor);
-      if(pv !== null && fv1 !== null) priceConvNum = formatNumberDisplay(String(parseFloat((pv * fv1).toFixed(4))));
-      if(priceConvNum) priceConvPer = 'per ' + unitInText(r.unit);
-    }
+    const conv = summaryUnitConversion(r, useCost);
+    const qtyConvText = conv ? conv.qtyText : '', priceConvNum = conv ? conv.priceNum : '', priceConvPer = conv ? conv.pricePer : '';
     lines.push({ indent: r.indent, label: r.label, block: r.block || null, qtyText, qtyConvText, priceConvNum, priceConvPer, isPercentage, priceNum, perText,
       currency: rowCurrency, subNum, excluded });
     if(hasSub){
@@ -10270,13 +10292,15 @@ function buildOrderSummaryTableHtml(priceMode, plainColors, filterToSupplierView
 
   data.lines.forEach(l=>{
     const labelHtml = l.indent ? `<span style="color:#4B6072;">\u21b3 ${escHtml(l.label)}</span>` : `<b style="color:${labelColor};">${escHtml(l.label)}</b>`;
-    const qtyHtml = l.qtyText ? escHtml(l.qtyText) : '';
+    const convStyle = 'color:#4B6072; font-size:9.5pt;';
+    const qtyHtml = (l.qtyText ? escHtml(l.qtyText) : '') + (l.qtyText && l.qtyConvText ? ` <span style="${convStyle}">(${escHtml(l.qtyConvText)})</span>` : '');
     let priceHtml = l.priceNum ? (l.isPercentage ? escHtml(l.priceNum) : `${escHtml(l.currency)} ${escHtml(l.priceNum)}`) : '';
     if(priceHtml && l.isPercentage){
       priceHtml += '%';
     } else if(priceHtml && l.perText){
       priceHtml += ` <span style="color:#4B6072; font-size:9.5pt;">${escHtml(l.perText)}</span>`;
     }
+    if(priceHtml && l.priceConvNum) priceHtml += ` <span style="${convStyle}">(${escHtml(l.currency)} ${escHtml(l.priceConvNum)} ${escHtml(l.priceConvPer)})</span>`;
     const subTotalHtml = l.excluded ? '<span style="color:#B3492E;">\u2014 *</span>'
       : (l.subNum ? `${escHtml(l.currency)} ${escHtml(l.subNum)}` : '');
     t += `<tr${tightLayout?' style="page-break-inside:avoid;"':''}>${td(labelHtml, 'left', l.indent?'padding-left:20pt;':'')}${td(qtyHtml,'right')}${td(priceHtml,'right')}${td(subTotalHtml,'right','font-weight:'+(l.indent?'400':'600')+';')}</tr>`;
@@ -13524,16 +13548,16 @@ function buildPlainText(){
       const d = productBlockText(b);
       if(d.isOther){
         lines.push((d.name||'Other Product')+':');
-        if(d.quantity) lines.push('- Quantity: ' + formatNumberDisplay(d.quantity) + ' ' + d.unit);
+        if(d.quantity) lines.push('- Quantity: ' + formatNumberDisplay(d.quantity) + ' ' + d.unit + blockQtyConv(b, false));
         d.specs.forEach(([k,v])=>lines.push('- '+k+': '+v));
         if(d.specsAttached) lines.push('- specifications attached');
-        if(d.sellingPrice) lines.push('PRICE: ' + d.currency + ' ' + formatNumberDisplay(d.sellingPrice) + ' per ' + unitInText(d.sellingPriceUnit));
+        if(d.sellingPrice) lines.push('PRICE: ' + d.currency + ' ' + formatNumberDisplay(d.sellingPrice) + ' per ' + unitInText(d.sellingPriceUnit) + blockPriceConv(b, false));
         d.fees.forEach(f=>{ const t = feeDisplayText(f, d.currency); if(t) lines.push('- '+t); });
         lines.push('');
       } else {
         lines.push((d.grade || 'Product') + ':');
         if(d.quantity){
-          let q = formatNumberDisplay(d.quantity)+' '+d.unit;
+          let q = formatNumberDisplay(d.quantity)+' '+d.unit+blockQtyConv(b, false);
           if(d.tolerance) q += ' (+/- '+d.tolerance+'%)';
           lines.push('- Quantity: ' + q);
         }
@@ -13547,7 +13571,7 @@ function buildPlainText(){
         if(d.sellingPrice){
           let priceLine = 'PRICE: ' + d.currency + ' ' + formatNumberDisplay(d.sellingPrice) + ' per ' + unitInText(d.sellingPriceUnit);
           if(d.sellingPriceDelivered) priceLine += ' delivered';
-          lines.push(priceLine);
+          lines.push(priceLine + blockPriceConv(b, false));
         }
         d.fees.forEach(f=>{ const t = feeDisplayText(f, d.currency); if(t) lines.push('- '+t); });
         lines.push('');
@@ -13561,10 +13585,11 @@ function buildPlainText(){
         buildOrderSummaryRows().forEach(r=>{
           const prefix = r.indent ? '  - ' : '- ';
           let line = prefix + r.label;
-          if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+unitDisplay(r.unit) : '');
+          if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+unitDisplay(r.unit) : '') + plainQtyConv(r, false);
           if(r.sellingPrice){
             line += ' @ ' + formatNumberDisplay(r.sellingPrice);
             if(r.sellingPriceUnit && r.sellingPriceUnit !== r.unit) line += ' per ' + unitInText(r.sellingPriceUnit);
+            line += plainPriceConv(r, false);
           }
           if(r.excluded) line += ' = (cannot calculate *)';
           else if(r.sellingSubTotal !== null) line += ' = ' + r.currency + ' ' + formatNumberDisplay(r.sellingSubTotal.toFixed(2));
@@ -13692,10 +13717,10 @@ function buildEmailHtml(){
       if(d.isOther){
         parts.push(heading(d.name || 'Other Product'));
         const items = [];
-        if(d.quantity) items.push(`<b>Quantity:</b> ${escHtml(formatNumberDisplay(d.quantity))} ${escHtml(d.unit)}`);
+        if(d.quantity) items.push(`<b>Quantity:</b> ${escHtml(formatNumberDisplay(d.quantity))} ${escHtml(d.unit)}${escHtml(blockQtyConv(b, false))}`);
         if(d.specs.length) d.specs.forEach(([k,v])=> items.push(`<b>${escHtml(k)}:</b> ${escHtml(v)}`));
         if(d.specsAttached) items.push(`<i>specifications attached</i>`);
-        if(d.sellingPrice) items.push(`<b>PRICE:</b> ${escHtml(d.currency)} ${escHtml(formatNumberDisplay(d.sellingPrice))} per ${escHtml(unitInText(d.sellingPriceUnit))}`);
+        if(d.sellingPrice) items.push(`<b>PRICE:</b> ${escHtml(d.currency)} ${escHtml(formatNumberDisplay(d.sellingPrice))} per ${escHtml(unitInText(d.sellingPriceUnit))}${escHtml(blockPriceConv(b, false))}`);
         parts.push(ul(items));
         if(d.fees.length) parts.push(ul(d.fees.map(f=>escHtml(feeDisplayText(f, d.currency))).filter(Boolean)));
         parts.push(blank());
@@ -13703,7 +13728,7 @@ function buildEmailHtml(){
         parts.push(heading(d.grade || 'Product'));
         const items = [];
         if(d.quantity){
-          let qtyLine = `${formatNumberDisplay(d.quantity)} ${d.unit}`;
+          let qtyLine = `${formatNumberDisplay(d.quantity)} ${d.unit}${blockQtyConv(b, false)}`;
           if(d.tolerance) qtyLine += ` (+/- ${d.tolerance}%)`;
           items.push(`<b>Quantity:</b> ${escHtml(qtyLine)}`);
         }
@@ -13717,7 +13742,7 @@ function buildEmailHtml(){
         if(d.sellingPrice){
           let priceLine = `${escHtml(d.currency)} ${escHtml(formatNumberDisplay(d.sellingPrice))} per ${escHtml(unitInText(d.sellingPriceUnit))}`;
           if(d.sellingPriceDelivered) priceLine += ' delivered';
-          items.push(`<b>PRICE:</b> ${priceLine}`);
+          items.push(`<b>PRICE:</b> ${priceLine}${escHtml(blockPriceConv(b, false))}`);
         }
         parts.push(ul(items));
         if(d.fees.length) parts.push(ul(d.fees.map(f=>escHtml(feeDisplayText(f, d.currency))).filter(Boolean)));
@@ -13861,7 +13886,7 @@ function buildSupplyEmailHtml(){
     const items = [];
     if(!d.isOther){
       if(d.quantity){
-        let q = `${formatNumberDisplay(d.quantity)} ${d.unit}`;
+        let q = `${formatNumberDisplay(d.quantity)} ${d.unit}${blockQtyConv(b, !isBrokeredDealActiveForCurrentView())}`;
         if(d.tolerance) q += ` (+/- ${d.tolerance}%)`;
         items.push(`<b>Quantity:</b> ${escHtml(q)}`);
       }
@@ -13872,14 +13897,14 @@ function buildSupplyEmailHtml(){
       }
       if(d.specs.length) d.specs.forEach(([k,v])=> items.push(`<b>${escHtml(k)}:</b> ${escHtml(v)}`));
     } else {
-      if(d.quantity) items.push(`<b>Quantity:</b> ${escHtml(formatNumberDisplay(d.quantity))} ${escHtml(d.unit)}`);
+      if(d.quantity) items.push(`<b>Quantity:</b> ${escHtml(formatNumberDisplay(d.quantity))} ${escHtml(d.unit)}${escHtml(blockQtyConv(b, !isBrokeredDealActiveForCurrentView()))}`);
       if(d.specs.length) d.specs.forEach(([k,v])=> items.push(`<b>${escHtml(k)}:</b> ${escHtml(v)}`));
     }
     if(isBrokeredDealActiveForCurrentView()){
       let saleUnitLabel = '';
       if(b.sellingPrice){
         saleUnitLabel = unitInText(b.sellingPriceUnit || b.unit);
-        items.push(`<b>CUSTOMER SELLING PRICE:</b> ${escHtml(b.currency)} ${escHtml(formatNumberDisplay(b.sellingPrice))} per ${escHtml(saleUnitLabel)}`);
+        items.push(`<b>CUSTOMER SELLING PRICE:</b> ${escHtml(b.currency)} ${escHtml(formatNumberDisplay(b.sellingPrice))} per ${escHtml(saleUnitLabel)}${escHtml(blockPriceConv(b, false))}`);
       }
       const {margin} = computeMarginAndProfit(b);
       if(margin !== null){
@@ -13887,7 +13912,7 @@ function buildSupplyEmailHtml(){
       }
     } else if(d.costPrice){
       const costUnitLabel = unitInText(d.costPriceUnit);
-      items.push(`<b>PRICE:</b> ${escHtml(d.costCurrency)} ${escHtml(formatNumberDisplay(d.costPrice))} per ${escHtml(costUnitLabel)}`);
+      items.push(`<b>PRICE:</b> ${escHtml(d.costCurrency)} ${escHtml(formatNumberDisplay(d.costPrice))} per ${escHtml(costUnitLabel)}${escHtml(blockPriceConv(b, true))}`);
     }
     parts.push(ul(items));
     if(d.costFees.length) parts.push(ul(d.costFees.map(f=>escHtml(feeDisplayText(f, d.costCurrency))).filter(Boolean)));
@@ -13986,7 +14011,7 @@ function buildSupplyPlainText(){
     lines.push(label + ':');
     if(!d.isOther){
       if(d.quantity){
-        let q = formatNumberDisplay(d.quantity) + ' ' + d.unit;
+        let q = formatNumberDisplay(d.quantity) + ' ' + d.unit + blockQtyConv(b, !isBrokeredDealActiveForCurrentView());
         if(d.tolerance) q += ` (+/- ${d.tolerance}%)`;
         lines.push('- Quantity: ' + q);
       }
@@ -13997,21 +14022,21 @@ function buildSupplyPlainText(){
       }
       d.specs.forEach(([k,v])=> lines.push(`- ${k}: ${v}`));
     } else {
-      if(d.quantity) lines.push('- Quantity: ' + formatNumberDisplay(d.quantity) + ' ' + d.unit);
+      if(d.quantity) lines.push('- Quantity: ' + formatNumberDisplay(d.quantity) + ' ' + d.unit + blockQtyConv(b, !isBrokeredDealActiveForCurrentView()));
       d.specs.forEach(([k,v])=> lines.push(`- ${k}: ${v}`));
     }
     if(isBrokeredDealActiveForCurrentView()){
       let saleUnitLabel = '';
       if(b.sellingPrice){
         saleUnitLabel = unitInText(b.sellingPriceUnit || b.unit);
-        lines.push('CUSTOMER SELLING PRICE: ' + b.currency + ' ' + formatNumberDisplay(b.sellingPrice) + ' per ' + saleUnitLabel);
+        lines.push('CUSTOMER SELLING PRICE: ' + b.currency + ' ' + formatNumberDisplay(b.sellingPrice) + ' per ' + saleUnitLabel + blockPriceConv(b, false));
       }
       const {margin} = computeMarginAndProfit(b);
       if(margin !== null){
         lines.push('COMMISSION AMOUNT: ' + b.currency + ' ' + formatNumberDisplay(margin.toFixed(4).replace(/\.?0+$/,'')) + ' per ' + (saleUnitLabel || unitInText(b.unit)));
       }
     } else if(d.costPrice){
-      lines.push('PRICE: ' + d.costCurrency + ' ' + formatNumberDisplay(d.costPrice) + ' per ' + unitInText(d.costPriceUnit));
+      lines.push('PRICE: ' + d.costCurrency + ' ' + formatNumberDisplay(d.costPrice) + ' per ' + unitInText(d.costPriceUnit) + blockPriceConv(b, true));
     }
     d.costFees.forEach(f=>{ const t = feeDisplayText(f, d.costCurrency); if(t) lines.push('- '+t); });
     lines.push('');
@@ -14026,14 +14051,14 @@ function buildSupplyPlainText(){
       const byCurrency = {};
       rows.forEach(r=>{
         let line = '- ' + r.label;
-        if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+unitDisplay(r.unit) : '');
+        if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+unitDisplay(r.unit) : '') + plainQtyConv(r, !brokered);
         if(brokered){
-          if(r.sellingPrice) line += ' @ ' + formatNumberDisplay(r.sellingPrice) + ' per ' + unitInText(r.sellingPriceUnit);
+          if(r.sellingPrice) line += ' @ ' + formatNumberDisplay(r.sellingPrice) + ' per ' + unitInText(r.sellingPriceUnit) + plainPriceConv(r, false);
           line += ' = ' + r.currency + ' ' + formatNumberDisplay(r.sellingSubTotal.toFixed(2));
           lines.push(line);
           byCurrency[r.currency] = (byCurrency[r.currency]||0) + r.sellingSubTotal;
         } else {
-          if(r.buyingPrice) line += ' @ ' + formatNumberDisplay(r.buyingPrice) + ' per ' + unitInText(r.buyingPriceUnit);
+          if(r.buyingPrice) line += ' @ ' + formatNumberDisplay(r.buyingPrice) + ' per ' + unitInText(r.buyingPriceUnit) + plainPriceConv(r, true);
           line += ' = ' + r.buyingCurrency + ' ' + formatNumberDisplay(r.buyingSubTotal.toFixed(2));
           lines.push(line);
           byCurrency[r.buyingCurrency] = (byCurrency[r.buyingCurrency]||0) + r.buyingSubTotal;
@@ -14390,7 +14415,7 @@ function buildCustomerEmailHtml(){
       const items = [];
       if(!d.isOther){
         if(d.quantity){
-          let q = `${formatNumberDisplay(d.quantity)} ${d.unit}`;
+          let q = `${formatNumberDisplay(d.quantity)} ${d.unit}${blockQtyConv(b, false)}`;
           if(d.tolerance) q += ` (+/- ${d.tolerance}%)`;
           items.push(`<b>Quantity:</b> ${escHtml(q)}`);
         }
@@ -14401,13 +14426,13 @@ function buildCustomerEmailHtml(){
         }
         if(d.specs.length) d.specs.forEach(([k,v])=> items.push(`<b>${escHtml(k)}:</b> ${escHtml(v)}`));
       } else {
-        if(d.quantity) items.push(`<b>Quantity:</b> ${escHtml(formatNumberDisplay(d.quantity))} ${escHtml(d.unit)}`);
+        if(d.quantity) items.push(`<b>Quantity:</b> ${escHtml(formatNumberDisplay(d.quantity))} ${escHtml(d.unit)}${escHtml(blockQtyConv(b, false))}`);
         if(d.specs.length) d.specs.forEach(([k,v])=> items.push(`<b>${escHtml(k)}:</b> ${escHtml(v)}`));
       }
       if(d.sellingPrice){
         let priceLine = `${escHtml(d.currency)} ${escHtml(formatNumberDisplay(d.sellingPrice))} per ${escHtml(unitInText(d.sellingPriceUnit))}`;
         if(d.sellingPriceDelivered) priceLine += ' delivered';
-        items.push(`<b>PRICE:</b> ${priceLine}`);
+        items.push(`<b>PRICE:</b> ${priceLine}${escHtml(blockPriceConv(b, false))}`);
       }
       parts.push(ul(items));
       if(d.fees.length) parts.push(ul(d.fees.map(f=>escHtml(feeDisplayText(f, d.currency))).filter(Boolean)));
@@ -14528,7 +14553,7 @@ function buildCustomerPlainText(){
       lines.push(label + ':');
       if(!d.isOther){
         if(d.quantity){
-          let q = formatNumberDisplay(d.quantity) + ' ' + d.unit;
+          let q = formatNumberDisplay(d.quantity) + ' ' + d.unit + blockQtyConv(b, false);
           if(d.tolerance) q += ` (+/- ${d.tolerance}%)`;
           lines.push('- Quantity: ' + q);
         }
@@ -14539,13 +14564,13 @@ function buildCustomerPlainText(){
         }
         d.specs.forEach(([k,v])=> lines.push(`- ${k}: ${v}`));
       } else {
-        if(d.quantity) lines.push('- Quantity: ' + formatNumberDisplay(d.quantity) + ' ' + d.unit);
+        if(d.quantity) lines.push('- Quantity: ' + formatNumberDisplay(d.quantity) + ' ' + d.unit + blockQtyConv(b, false));
         d.specs.forEach(([k,v])=> lines.push(`- ${k}: ${v}`));
       }
       if(d.sellingPrice){
         let priceLine = 'PRICE: ' + d.currency + ' ' + formatNumberDisplay(d.sellingPrice) + ' per ' + unitInText(d.sellingPriceUnit);
         if(d.sellingPriceDelivered) priceLine += ' delivered';
-        lines.push(priceLine);
+        lines.push(priceLine + blockPriceConv(b, false));
       }
       d.fees.forEach(f=>{ const t = feeDisplayText(f, d.currency); if(t) lines.push('- '+t); });
       lines.push('');
@@ -14559,8 +14584,8 @@ function buildCustomerPlainText(){
         const byCurrency = {};
         rows.forEach(r=>{
           let line = '- ' + r.label;
-          if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+unitDisplay(r.unit) : '');
-          if(r.sellingPrice) line += ' @ ' + formatNumberDisplay(r.sellingPrice) + (r.sellingPriceUnit && r.sellingPriceUnit !== '%' ? ' per ' + unitInText(r.sellingPriceUnit) : (r.sellingPriceUnit==='%' ? '%' : ''));
+          if(r.quantity) line += ': ' + formatNumberDisplay(r.quantity) + (r.unit ? ' '+unitDisplay(r.unit) : '') + plainQtyConv(r, false);
+          if(r.sellingPrice) line += ' @ ' + formatNumberDisplay(r.sellingPrice) + (r.sellingPriceUnit && r.sellingPriceUnit !== '%' ? ' per ' + unitInText(r.sellingPriceUnit) : (r.sellingPriceUnit==='%' ? '%' : '')) + plainPriceConv(r, false);
           line += ' = ' + r.currency + ' ' + formatNumberDisplay(r.sellingSubTotal.toFixed(2));
           lines.push(line);
           byCurrency[r.currency] = (byCurrency[r.currency]||0) + r.sellingSubTotal;
