@@ -10190,13 +10190,13 @@ function buildProfitSummaryHtmlForCurrentBlocks(costAdjustment){
 // HTML (escaping happens where they're rendered).
 // Quantity in a different unit from the price (12,000 litres at a price per
 // US gallon): the quantity in the price's unit ("3,170.076 US gallons") and
-// the price per unit of the quantity ("1.132", "per litre"), up to 4
-// decimals (John, 21 Dec 2026). Product rows of buildOrderSummaryRows()
+// the price per unit of the quantity ("1.132", "per litre"), to 3
+// decimal places (John, 21 Dec 2026). Product rows of buildOrderSummaryRows()
 // only; useCost picks the purchase side. Null when there's nothing to show.
 // Plain-text emails: " (3,170.076 US gallons)" after the quantity and
 // " (1.132 per litre)" after the price.
 function plainQtyConv(r, useCost){ const c = summaryUnitConversion(r, useCost); return c ? ` (${c.qtyText})` : ''; }
-function plainPriceConv(r, useCost){ const c = summaryUnitConversion(r, useCost); return c && c.priceNum ? ` (${c.priceNum} ${c.pricePer})` : ''; }
+function plainPriceConv(r, useCost){ const c = summaryUnitConversion(r, useCost); return c && c.priceNum ? ` (approx. ${c.priceNum} ${c.pricePer})` : ''; }
 // Product sections of the emails: the same conversions for a product block,
 // in brackets after its quantity and price (John, 21 Dec 2026).
 function blockUnitConversion(b, useCost){
@@ -10205,7 +10205,7 @@ function blockUnitConversion(b, useCost){
     buyingPrice: b.costPrice, buyingPriceUnit: b.costPriceUnit || b.unit, buyingCurrency: b.costCurrency || b.currency }, useCost);
 }
 function blockQtyConv(b, useCost){ const c = blockUnitConversion(b, useCost); return c ? ` (${c.qtyText})` : ''; }
-function blockPriceConv(b, useCost){ const c = blockUnitConversion(b, useCost); return c && c.priceNum ? ` (${c.currency} ${c.priceNum} ${c.pricePer})` : ''; }
+function blockPriceConv(b, useCost){ const c = blockUnitConversion(b, useCost); return c && c.priceNum ? ` (approx. ${c.currency} ${c.priceNum} ${c.pricePer})` : ''; }
 function summaryUnitConversion(r, useCost){
   const b = r && r.block;
   if(!b || r.indent) return null;
@@ -10217,7 +10217,8 @@ function summaryUnitConversion(r, useCost){
   if(qMin === null) return null;
   const qMax = (b.quantityRange && b.maxQuantity) ? qtyInUnit(b.maxQuantity, b.unit, priceUnit, factor) : null;
   const pv = parseNum(priceVal), fv1 = parseNum(factor);
-  const priceNum = (pv !== null && fv1 !== null) ? formatNumberDisplay(String(parseFloat((pv * fv1).toFixed(4)))) : '';
+  // Rounded, so always 3 decimal places and labelled approx. (John, 21 Dec 2026).
+  const priceNum = (pv !== null && fv1 !== null) ? formatNumberDisplay((pv * fv1).toFixed(3)) : '';
   return {
     qtyText: `${formatConvertedQty(qMin)}${qMax !== null ? ' - ' + formatConvertedQty(qMax) : ''} ${unitDisplay((qMax === null && Math.abs(qMin - 1) < 1e-9) || /s$/i.test(priceUnit) || priceUnit === 'MT' ? priceUnit : priceUnit + 's')}`,
     priceNum, pricePer: priceNum ? 'per ' + unitInText(r.unit) : '',
@@ -10300,7 +10301,7 @@ function buildOrderSummaryTableHtml(priceMode, plainColors, filterToSupplierView
     } else if(priceHtml && l.perText){
       priceHtml += ` <span style="color:#4B6072; font-size:9.5pt;">${escHtml(l.perText)}</span>`;
     }
-    if(priceHtml && l.priceConvNum) priceHtml += ` <span style="${convStyle}">(${escHtml(l.currency)} ${escHtml(l.priceConvNum)} ${escHtml(l.priceConvPer)})</span>`;
+    if(priceHtml && l.priceConvNum) priceHtml += ` <span style="${convStyle}">(approx. ${escHtml(l.currency)} ${escHtml(l.priceConvNum)} ${escHtml(l.priceConvPer)})</span>`;
     const subTotalHtml = l.excluded ? '<span style="color:#B3492E;">\u2014 *</span>'
       : (l.subNum ? `${escHtml(l.currency)} ${escHtml(l.subNum)}` : '');
     t += `<tr${tightLayout?' style="page-break-inside:avoid;"':''}>${td(labelHtml, 'left', l.indent?'padding-left:20pt;':'')}${td(qtyHtml,'right')}${td(priceHtml,'right')}${td(subTotalHtml,'right','font-weight:'+(l.indent?'400':'600')+';')}</tr>`;
@@ -10614,7 +10615,7 @@ function buildPdfQuotationModel(docType, optionResolved){
     data.lines.forEach(l => {
       const curPrefix = oneCur ? '' : escHtml(l.currency) + ' ';
       const price = (l.priceNum ? (l.isPercentage ? `${escHtml(l.priceNum)}%` : `${curPrefix}${rangeBreak(escHtml(l.priceNum))}${l.perText ? ` <span class="per">${escHtml(l.perText)}</span>` : ''}`) : '')
-        + (l.priceNum && l.priceConvNum ? `<div class="conv">= ${curPrefix}${escHtml(l.priceConvNum)} ${escHtml(l.priceConvPer)}</div>` : '');
+        + (l.priceNum && l.priceConvNum ? `<div class="conv">approx. ${curPrefix}${escHtml(l.priceConvNum)} ${escHtml(l.priceConvPer)}</div>` : '');
       const sub = l.excluded ? '<span class="excl">\u2014 *</span>' : (l.subNum ? `${curPrefix}${rangeBreak(escHtml(l.subNum))}` : '');
       let html = `<tr class="${l.indent ? 'fee' : ''}"><td class="n">${l.indent ? '' : `<span class="num">${++no}</span>`}</td><td class="p">${escHtml(l.label)}</td><td class="r">${rangeBreak(escHtml(l.qtyText))}${l.qtyConvText ? `<div class="conv">= ${rangeBreak(escHtml(l.qtyConvText))}</div>` : ''}</td><td class="r">${price}</td><td class="r">${sub}</td></tr>`;
       if(!l.indent && l.block && specBlocks){
