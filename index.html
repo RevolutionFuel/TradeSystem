@@ -12197,14 +12197,21 @@ function safeFilenameText(s){ return String(s||'').trim().replace(/[\\/:*?"<>|]+
 // File names for the documents, downloaded or attached (John, 21 Dec 2026):
 // "[trade number] - [vessel] - [label]", e.g. "RF1790 - Meraki (SY) -
 // NOMINATION.pdf". Labels as John gave them: NOMINATION (supplier
-// confirmation), CONFIRMATION (customer confirmation), RevoFuelInv
-// (invoice); the others keep their names. The supplier confirmation uses
+// confirmation), CONFIRMATION (customer confirmation); the sales invoice
+// has its own pattern below; the others keep their names. The supplier confirmation uses
 // that supplier's lettered order number in multi-supplier mode (RF1746A,
 // RF1746B, ...), the same number shown on its document, so each supplier's
 // file is distinct. kind: quotation, supplier, customer, invoice, proforma,
 // commission or interest (with its letter).
 const DOCUMENT_FILE_LABELS = { quotation:'Quotation', supplier:'NOMINATION', customer:'CONFIRMATION', invoice:'RevoFuelInv', proforma:'Proforma Invoice', commission:'Commission Invoice', interest:'Interest Invoice' };
 function documentFilename(kind, interestLetter){
+  // The sales invoice: "[invoice number]-InvoiceRevolutionFuel" (John, 21
+  // Dec 2026), e.g. "RF1783-1035947KY-InvoiceRevolutionFuel.pdf".
+  if(kind === 'invoice'){
+    let invNum = '';
+    try{ invNum = computeInvoiceData('invoice').invoiceNumber || ''; }catch(e){}
+    if(invNum) return safeFilenameText(invNum) + '-InvoiceRevolutionFuel.pdf';
+  }
   const orderNum = (kind === 'supplier' ? getSupplyOrderNumberForView() : (fv('orderNumberSupply') || fv('orderNumberCustomer') || fv('orderNumberInvoice'))) || fv('quoteRef');
   let label = DOCUMENT_FILE_LABELS[kind] || 'Document';
   if(kind === 'interest' && interestLetter) label += ' ' + interestLetter;
