@@ -2317,8 +2317,7 @@ const SUPPLY_NOTES_SEED = [
 // add), unlike the Operational Notes above.
 const CONDITIONS_OF_SALE_SEED = [
   {text:"Product(s) will meet the specifications of the grades listed above. It is the buyer's responsibility to ensure that the product(s) meet the legal requirements for use on the vessel in the areas the product(s) will be used, and that they meet any requirements set out by the equipment manufacturers.", def:true},
-  {text:"Prices are valid for the delivery date(s) specified above. The seller reserves the right to amend the price or delivery conditions, terminate this contract, and charge cancellation fees if the delivery falls outside the specified delivery date(s).", def:true},
-  {text:"The seller reserves the right to amend the price or charge additional fees in the event that the ordered quantity cannot be received. If a quantity greater than ordered is received, then the seller reserves the right to amend the price applicable to the additional quantity.", def:true},
+  {text:"Prices are valid for the delivery date(s) and quantities specified above. If the delivery falls outside the specified delivery date(s), the seller reserves the right to amend the price or delivery conditions, terminate this contract and charge cancellation fees. If the ordered quantity cannot be received, the seller reserves the right to amend the price or charge additional fees, and if a quantity greater than ordered is received, to amend the price applicable to the additional quantity.", def:true},
   {text:"Payment must be cleared to the seller's account within the credit terms specified above. In the event that payment is not received within the agreed terms then the seller reserves the right to charge additional interest at 2.8% per 30-day period, and pro rata for any part thereof.", def:true},
   {text:"The buyer agrees to be bound by Revolution Fuel's Terms and Conditions of Sale at www.revolutionfuel.com/terms.", def:true},
   {text:"In the event of any conflicts between the provisions of this agreement and Revolution Fuel's terms and conditions, then the provisions herein shall apply.", def:true}
@@ -2327,6 +2326,9 @@ const CONDITIONS_OF_SALE_SEED = [
 // Reworded conditions of sale: orders saved with the old wording keep the
 // condition ticked under its new wording.
 const CONDITION_TEXT_RENAMES = {
+  // Clauses 2 and 3 combined (John, 21 Dec 2026): either one ticked ticks the combined clause.
+  "Prices are valid for the delivery date(s) specified above. The seller reserves the right to amend the price or delivery conditions, terminate this contract, and charge cancellation fees if the delivery falls outside the specified delivery date(s).": "Prices are valid for the delivery date(s) and quantities specified above. If the delivery falls outside the specified delivery date(s), the seller reserves the right to amend the price or delivery conditions, terminate this contract and charge cancellation fees. If the ordered quantity cannot be received, the seller reserves the right to amend the price or charge additional fees, and if a quantity greater than ordered is received, to amend the price applicable to the additional quantity.",
+  "The seller reserves the right to amend the price or charge additional fees in the event that the ordered quantity cannot be received. If a quantity greater than ordered is received, then the seller reserves the right to amend the price applicable to the additional quantity.": "Prices are valid for the delivery date(s) and quantities specified above. If the delivery falls outside the specified delivery date(s), the seller reserves the right to amend the price or delivery conditions, terminate this contract and charge cancellation fees. If the ordered quantity cannot be received, the seller reserves the right to amend the price or charge additional fees, and if a quantity greater than ordered is received, to amend the price applicable to the additional quantity.",
   "The buyer agrees to be bound by Revolution Fuel's terms and conditions - available on request.": "The buyer agrees to be bound by Revolution Fuel's Terms and Conditions of Sale at www.revolutionfuel.com/terms."
 };
 
@@ -10352,7 +10354,7 @@ function buildCommissionSummaryTableHtml(filterToSupplierView, tightLayout, forE
 const PDF_DOC_CONFIG = {
   quotation: {title:'Quotation', heading:'Quotation For', priceMode:'selling', showValidity:true,
     footer:'This document is a quotation only and does not constitute a binding offer or invoice. Prices are subject to any validity period stated above, and otherwise are subject to change without notice.'},
-  supplier: {title:'Supplier Confirmation', heading:'Supplier', priceMode:'cost', showValidity:false,
+  supplier: {title:'Supplier Nomination', heading:'Supplier', priceMode:'cost', showValidity:false,
     footer:'This document confirms the purchase order placed with the above supplier at the cost prices stated above.'},
   customer: {title:'Order Confirmation', heading:'Order For', priceMode:'selling', showValidity:false,
     footer:'This document confirms your order at the prices stated above.'},
@@ -10457,7 +10459,7 @@ function buildPdfQuotationModel(docType, optionResolved){
       const supplierRecord = SUPPLIERS.find(s => s.name.trim().toLowerCase() === supplierNameText.trim().toLowerCase());
       if(supplierRecord && supplierRecord.address){
         const addr = formatAddressLines(supplierRecord.address);
-        if(addr.length) toLines.push(escHtml(addr.join(', ')));
+        if(addr.length) toLines.push(addr.map(escHtml).join('<br>'));
       }
     } else {
       toLines.push(`<i>(No supplier selected \u2014 choose one on the Nominate page)</i>`);
@@ -10475,7 +10477,7 @@ function buildPdfQuotationModel(docType, optionResolved){
       if(ownerDisplayName) toLines.push(`<span class="k">and</span> <strong>${escHtml(ownerDisplayName)}</strong>`);
       if(owner && owner.address){
         const addr = formatAddressLines(owner.address);
-        if(addr.length) toLines.push(escHtml(addr.join(', ')));
+        if(addr.length) toLines.push(addr.map(escHtml).join('<br>'));
       }
       if(owner && owner.vatNumber && owner.vatNumber.trim()) toLines.push(`<span class="k">VAT Number</span> ${escHtml(owner.vatNumber.trim())}`);
     }
@@ -10513,9 +10515,14 @@ function buildPdfQuotationModel(docType, optionResolved){
     if(vesselName) ves.push(fact('Vessel', escHtml(vesselName)));
     if(fv('vIMO')) ves.push(fact('IMO', escHtml(fv('vIMO'))));
     if(fv('vFlag')) ves.push(fact('Flag', escHtml(flagName(fv('vFlag')))));
-    if(fv('vOwner')) ves.push(fact('Registered owner', escHtml(fv('vOwner'))));
-    if(fv('vFitting')) ves.push(fact('Fuel fitting', escHtml(fv('vFitting'))));
-    if(ves.length) panels.push({ label: 'Vessel', html: factsHtml(ves), w: '1fr' });
+    // Supplier Nomination (John, 21 Dec 2026): no registered owner, and the
+    // fuel fitting in its own box under the vessel so it can use the full
+    // width of the box.
+    if(fv('vOwner') && !isSupplier) ves.push(fact('Registered owner', escHtml(fv('vOwner'))));
+    if(fv('vFitting') && !isSupplier) ves.push(fact('Fuel fitting', escHtml(fv('vFitting'))));
+    const below = (isSupplier && fv('vFitting')) ? [{ label: 'Fuel fitting', html: `<strong>${escHtml(fv('vFitting'))}</strong>` }] : [];
+    if(ves.length) panels.push({ label: 'Vessel', html: factsHtml(ves), w: '1fr', below });
+    else if(below.length) panels.push(below[0]);
   } else {
     const req = [];
     if(vesselName) req.push(fact('Vessel', escHtml(vesselName)));
@@ -10536,7 +10543,7 @@ function buildPdfQuotationModel(docType, optionResolved){
       if(agentInfo.contactName) a.push(`<span><span class="k">Contact</span> <strong>${escHtml(agentInfo.contactName)}</strong></span>`);
       if(agentInfo.telephone) a.push(`<span><span class="k">Telephone</span> <strong>${escHtml(agentInfo.telephone)}</strong></span>`);
       if(agentInfo.email) a.push(`<span><span class="k">Email</span> <strong>${escHtml(agentInfo.email)}</strong></span>`);
-      agentHtml = `<div class="agent"><div class="label"><span class="num">${panels.length + 1}</span>Local agent</div>
+      agentHtml = `<div class="agent"><div class="label"><span class="num">${panels.reduce((n, p) => n + 1 + (p.below ? p.below.length : 0), 0) + 1}</span>Local agent</div>
         <div class="box"><div class="agent-line">${a.join('')}</div>${agentInfo.notes ? `<div class="agent-notes"><span class="k">Notes</span> ${escHtml(agentInfo.notes)}</div>` : ''}</div></div>`;
     }
   }
@@ -10550,12 +10557,17 @@ function buildPdfQuotationModel(docType, optionResolved){
     customer: '<b>Order confirmation \u2014 not an invoice.</b> Please do not pay against this document; our invoice will follow delivery.'
   };
   const firstPage = `${notices[docType] ? `<div class="notice"><span class="i">i</span><span>${notices[docType]}</span></div>` : ''}
-    <div class="panels" style="grid-template-columns:repeat(${panels.length}, minmax(0, 1fr))">${panels.map((p, i) => `<div><div class="label"><span class="num">${i + 1}</span>${escHtml(p.label)}</div><div class="box${p.addr ? ' addr' : ''}">${p.html || '&nbsp;'}</div></div>`).join('')}</div>
+    <div class="panels" style="grid-template-columns:repeat(${panels.length}, minmax(0, 1fr))">${(() => { let no = 0;
+      const one = (p, grow) => `<div class="panel${grow ? ' grow1' : ''}"><div class="label"><span class="num">${++no}</span>${escHtml(p.label)}</div><div class="box${p.addr ? ' addr' : ''}">${p.html || '&nbsp;'}</div></div>`;
+      return panels.map(p => `<div class="pcol">${one(p, !(p.below && p.below.length))}${(p.below || []).map((q, k) => one(q, k === p.below.length - 1)).join('')}</div>`).join(''); })()}</div>
     ${agentHtml}`;
   block(firstPage, { first: true });
 
   const totalLabel = docType === 'customer' ? 'Estimated order total' : 'Estimated total';
-  const estBox = (totals, lbl, sub) => totals.length ? `<div class="est"><span class="k">${escHtml(lbl)}${sub ? `<small>${escHtml(sub)}</small>` : ''}</span><span class="v">${totals.map(t => `<span>${escHtml(t.currency)} ${escHtml(t.num)}</span>`).join('')}</span></div>` : '';
+  // A range ("16,000 - 17,000 litres") goes over two lines (John, 21 Dec
+  // 2026) so the table and total box stay narrow.
+  const rangeBreak = h => String(h).replace(/ ([-\u2013]) (?=\d)/, ' $1<br>');
+  const estBox = (totals, lbl, sub) => totals.length ? `<div class="est"><span class="k">${escHtml(lbl)}${sub ? `<small>${escHtml(sub)}</small>` : ''}</span><span class="v">${totals.map(t => `<span>${escHtml(t.currency)} ${rangeBreak(escHtml(t.num))}</span>`).join('')}</span></div>` : '';
 
   // One order summary table: rows (with specs under each product) and its
   // estimated total.
@@ -10566,9 +10578,9 @@ function buildPdfQuotationModel(docType, optionResolved){
     let no = 0;
     data.lines.forEach(l => {
       const curPrefix = oneCur ? '' : escHtml(l.currency) + ' ';
-      const price = l.priceNum ? (l.isPercentage ? `${escHtml(l.priceNum)}%` : `${curPrefix}${escHtml(l.priceNum)}${l.perText ? ` <span class="per">${escHtml(l.perText)}</span>` : ''}`) : '';
-      const sub = l.excluded ? '<span class="excl">\u2014 *</span>' : (l.subNum ? `${curPrefix}${escHtml(l.subNum)}` : '');
-      let html = `<tr class="${l.indent ? 'fee' : ''}"><td class="n">${l.indent ? '' : `<span class="num">${++no}</span>`}</td><td class="p">${escHtml(l.label)}</td><td class="r">${escHtml(l.qtyText)}</td><td class="r">${price}</td><td class="r">${sub}</td></tr>`;
+      const price = l.priceNum ? (l.isPercentage ? `${escHtml(l.priceNum)}%` : `${curPrefix}${rangeBreak(escHtml(l.priceNum))}${l.perText ? ` <span class="per">${escHtml(l.perText)}</span>` : ''}`) : '';
+      const sub = l.excluded ? '<span class="excl">\u2014 *</span>' : (l.subNum ? `${curPrefix}${rangeBreak(escHtml(l.subNum))}` : '');
+      let html = `<tr class="${l.indent ? 'fee' : ''}"><td class="n">${l.indent ? '' : `<span class="num">${++no}</span>`}</td><td class="p">${escHtml(l.label)}</td><td class="r">${rangeBreak(escHtml(l.qtyText))}</td><td class="r">${price}</td><td class="r">${sub}</td></tr>`;
       if(!l.indent && l.block && specBlocks){
         const items = pdfProductSpecItems(l.block, docType);
         if(items.length){
@@ -10641,8 +10653,14 @@ function buildPdfQuotationModel(docType, optionResolved){
     block(`<div class="terms"><span class="num">\u00a7</span><p>Revolution Fuel expects all of its suppliers and partners to meet the standards set out in the Revolution Fuel Supplier and Partner Code of Conduct, available at <a href="${COMMERCIAL_PDF_SUPPLIER_CODE_URL}">${COMMERCIAL_PDF_SUPPLIER_CODE_TEXT}</a>. By confirming this order, the supplier agrees to adhere to the Code in supplying the products and services above.</p></div>`);
   }
   if(conditions.length){
+    // The clause binding the buyer to the Terms and Conditions of Sale leads
+    // the section on a full line of its own (John, 21 Dec 2026); the rest
+    // are numbered in two columns under it.
+    const isTermsClause = c => /revolutionfuel\.com\/terms/i.test(c);
+    const lead = conditions.filter(isTermsClause), rest = conditions.filter(c => !isTermsClause(c));
     block(`<h2>Conditions of sale</h2>`, { keepWithNext: true });
-    block(`<ol class="cond">${conditions.map(c => `<li>${linkifyConditionTerms(escHtml(c))}</li>`).join('')}</ol>`);
+    if(lead.length) block(`<div class="terms lead"><span class="num">\u00a7</span><p>${lead.map(c => linkifyConditionTerms(escHtml(c))).join(' ')}</p></div>`, { keepWithNext: rest.length > 0 });
+    if(rest.length) block(`<ol class="cond">${rest.map(c => `<li>${linkifyConditionTerms(escHtml(c))}</li>`).join('')}</ol>`);
   }
 
   const kindClass = isSupplier ? 'supplier' : 'purple';
@@ -10733,8 +10751,10 @@ function renderCommercialPdfHtml(model, plan){
   h2{ font-size:10pt; font-weight:700; padding-bottom:1.1mm; border-bottom:0.45mm solid #1F064F; margin:calc(3mm + 5mm * var(--s)) 0 calc(1.8mm + 1.4mm * var(--s)); }
   .num{ display:inline-flex; align-items:center; justify-content:center; width:4.2mm; height:4.2mm; border-radius:50%; background:var(--acc); color:var(--acc-fg); font-size:6.4pt; font-weight:700; flex:none; line-height:1; }
   .panels{ display:grid; gap:3.5mm; margin-top:calc(3mm + 4mm * var(--s)); }
-  .panels>div{ display:flex; flex-direction:column; min-width:0; }
-  .panels .box{ flex:1; }
+  .pcol{ display:flex; flex-direction:column; gap:calc(2.4mm + 2.4mm * var(--s)); min-width:0; }
+  .panel{ display:flex; flex-direction:column; min-width:0; }
+  .panel.grow1{ flex:1; }
+  .panel.grow1 .box{ flex:1; }
   .label{ font-size:7.2pt; font-weight:600; display:flex; align-items:center; gap:1.6mm; margin-bottom:calc(1.3mm + 0.6mm * var(--s)); }
   .box{ border:0.3mm solid #DFDEE7; border-radius:2mm; padding:calc(2mm + 1.2mm * var(--s)) 3mm; }
   .addr{ line-height:1.3; }
@@ -10786,6 +10806,7 @@ function renderCommercialPdfHtml(model, plan){
   ol.cond li:before{ content:counter(c); position:absolute; left:0; top:0.2mm; width:3.3mm; height:3.3mm; border-radius:50%; background:var(--tint-line); color:var(--tint-fg); font-size:5.8pt; font-weight:700; display:flex; align-items:center; justify-content:center; }
   a{ color:#1F064F; font-weight:600; text-decoration:none; border-bottom:0.3mm solid var(--link); }
   .terms{ border:0.3mm solid #DFDEE7; border-radius:2mm; padding:calc(2mm + 1.2mm * var(--s)) 3mm; font-size:7.4pt; line-height:1.34; color:#2D2C37; display:flex; gap:2.4mm; }
+  .terms.lead{ border-color:var(--tint-line); background:var(--tint); color:#1F064F; font-weight:600; font-size:7.8pt; align-items:center; margin-bottom:calc(2mm + 1.4mm * var(--s)); }
   .foot{ border-top:0.6mm solid var(--rule); padding-top:2mm; display:flex; justify-content:space-between; align-items:flex-end; gap:5mm; font-size:6.7pt; color:#62626E; margin-top:3mm; }
   .foot b{ color:#1F064F; font-weight:600; }
   .foot .pg{ font-weight:600; color:#1F064F; white-space:nowrap; }
