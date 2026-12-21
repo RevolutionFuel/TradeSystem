@@ -2505,10 +2505,24 @@ try{
 const HOPE_ALL_WELL_TEXT = 'I hope all is well.';
 const GREETING_FIELD_IDS = ['enqGreeting', 'greeting', 'supGreeting', 'custGreeting', 'invGreeting'];
 function greetingText(rest){ return `${SALUTATION_WORD} ${rest}`; }
+// Invoices always start "Dear" (John, 21 Dec 2026), whatever word the quote
+// and confirmations use. The Invoice page's own Dear/Hi choice changes only
+// that deal's invoice, isn't remembered, and goes back to Dear whenever a
+// deal is opened or cleared.
+let invoiceSalutationWord = 'Dear';
+function salutationWordFor(page){ return page === 'invoice' ? invoiceSalutationWord : SALUTATION_WORD; }
+function withSalutationWord(text, word){ return String(text || '').replace(/^(Dear|Hi)\b/, word); }
+function setInvoiceSalutationWord(word){
+  invoiceSalutationWord = word === 'Hi' ? 'Hi' : 'Dear';
+  const el = document.getElementById('invGreeting');
+  if(el && el.value) el.value = withSalutationWord(el.value, invoiceSalutationWord);
+  renderSalutationOptions();
+  renderInvoicePreviewOnly();
+}
 // Swaps a leading "Dear"/"Hi" for the chosen word, leaving the rest as typed.
 function swapSalutationWord(text){ return String(text || '').replace(/^(Dear|Hi)\b/, SALUTATION_WORD); }
 function applySalutationWordToFields(){
-  GREETING_FIELD_IDS.forEach(id => { const el = document.getElementById(id); if(el && el.value) el.value = swapSalutationWord(el.value); });
+  GREETING_FIELD_IDS.filter(id => id !== 'invGreeting').forEach(id => { const el = document.getElementById(id); if(el && el.value) el.value = swapSalutationWord(el.value); });
 }
 function applySalutationPrefs(pref){
   if(!pref) return;
@@ -2530,7 +2544,7 @@ function renderSalutationOptions(){
   document.querySelectorAll('.salutation-opts').forEach(el => {
     const page = el.dataset.page;
     el.innerHTML = `<span class="sal-opt-label">Start with</span>` +
-      ['Dear', 'Hi'].map(w => `<label class="opt-inline" style="margin:0;"><input type="radio" name="salWord-${page}" value="${w}" ${SALUTATION_WORD === w ? 'checked' : ''} onchange="setSalutationWord('${w}')"> ${w}</label>`).join('') +
+      ['Dear', 'Hi'].map(w => `<label class="opt-inline" style="margin:0;"><input type="radio" name="salWord-${page}" value="${w}" ${salutationWordFor(page) === w ? 'checked' : ''} onchange="${page === 'invoice' ? 'setInvoiceSalutationWord' : 'setSalutationWord'}('${w}')"> ${w}</label>`).join('') +
       `<label class="opt-inline" style="margin:0;"><input type="checkbox" ${HOPE_ALL_WELL ? 'checked' : ''} onchange="setHopeAllWell(this.checked)"> Add \u201c${HOPE_ALL_WELL_TEXT}\u201d after the salutation</label>`;
   });
 }
@@ -4949,7 +4963,8 @@ function invoiceContactsSource(){ return getInvoiceType() === 'commission' ? 'su
 function invoiceFollowPage(){ return invoiceContactsSource() === 'supplier' ? 'supply' : 'customer'; }
 function invoiceContactsDiverged(){ return invContactsManuallySet && invContactsSource === invoiceContactsSource(); }
 function invoiceFollowGreeting(){
-  return invoiceContactsSource() === 'supplier' ? (fv('supGreeting') || greetingText('Sir/Madam,')) : (fv('custGreeting') || greetingText('Captain,'));
+  const g = invoiceContactsSource() === 'supplier' ? (fv('supGreeting') || 'Dear Sir/Madam,') : (fv('custGreeting') || 'Dear Captain,');
+  return withSalutationWord(g, invoiceSalutationWord);
 }
 // The salutation the invoice email actually uses.
 function invoiceGreeting(){
@@ -5051,11 +5066,12 @@ function contactDisplayName(c){ return c.jobTitle ? (c.jobTitle + ' ' + c.name) 
 function contactGreetingName(c){ return c.alias || contactDisplayName(c); }
 // "Dear X," / "Dear X and Y," / "Dear X, Y and Z," — matches the existing
 // single-contact salutation format rather than inventing a new one.
-function buildGreetingFromContacts(contacts){
+function buildGreetingFromContacts(contacts, word){
   if(!contacts.length) return '';
+  word = word || SALUTATION_WORD;
   const names = contacts.map(contactGreetingName);
-  if(names.length === 1) return `${SALUTATION_WORD} ${names[0]},`;
-  return `${SALUTATION_WORD} ${names.slice(0,-1).join(', ')} and ${names[names.length-1]},`;
+  if(names.length === 1) return `${word} ${names[0]},`;
+  return `${word} ${names.slice(0,-1).join(', ')} and ${names[names.length-1]},`;
 }
 // For the PDF's "Contact:" line specifically - always the full, formal
 // name and job title (e.g. "Captain Lawrence Cockx"), never the casual
@@ -5317,7 +5333,7 @@ function toggleContactSelection(page, contact, checked, targetKind, listKind){
   }
   setContactsListForPage(page, list, listKind);
   const { greetingId, renderFn } = CONTACT_PICKER_PAGES[page];
-  const greetingText = buildGreetingFromContacts(contactsListForPage(page, 'to'));
+  const greetingText = buildGreetingFromContacts(contactsListForPage(page, 'to'), salutationWordFor(page));
   if(greetingText) document.getElementById(greetingId).value = greetingText;
   window[renderFn]();
   // Enquire -> Supply "default, then diverge": a contact picked on Enquire
@@ -5399,8 +5415,8 @@ function refreshPickedContactsForPage(page, candidates){
   if(changed){
     // Greeting follows only if it's still the automatic one for the old names.
     const el = document.getElementById(CONTACT_PICKER_PAGES[page].greetingId);
-    if(el && el.value === buildGreetingFromContacts(oldTo)){
-      const g = buildGreetingFromContacts(contactsListForPage(page, 'to'));
+    if(el && el.value === buildGreetingFromContacts(oldTo, salutationWordFor(page))){
+      const g = buildGreetingFromContacts(contactsListForPage(page, 'to'), salutationWordFor(page));
       if(g) el.value = g;
     }
   }
@@ -14615,6 +14631,8 @@ async function clearOrder(){
   custCcContacts = [];
   enqCcContacts = [];
   resetInvoiceContacts();
+  invoiceSalutationWord = 'Dear';
+  renderSalutationOptions();
   supCcContacts = [];
   supContactsManuallySet = false;
   currentOrderDbId = null;
@@ -19256,6 +19274,8 @@ async function applyQuoteState(data){
   invCcContacts = Array.isArray(data.invCcContacts) ? data.invCcContacts : [];
   invContactsManuallySet = !!data.invContactsManuallySet;
   invContactsSource = data.invContactsSource || null;
+  invoiceSalutationWord = 'Dear';
+  renderSalutationOptions();
   if(document.getElementById('invGreeting')) document.getElementById('invGreeting').value = data.invGreeting || '';
   // A loaded order's own supply contacts are treated as already-established
   // (equivalent to having been manually diverged) — otherwise touching
