@@ -450,8 +450,9 @@
     if (updateError) throw updateError;
     return path;
   }
-  async function getInvoicePdfUrl(path) {
-    const { data, error } = await client.storage.from('invoices').createSignedUrl(path, 3600);
+  // With a file name, the link downloads the file under that name.
+  async function getInvoicePdfUrl(path, downloadName) {
+    const { data, error } = await client.storage.from('invoices').createSignedUrl(path, 3600, downloadName ? { download: downloadName } : undefined);
     if (error) throw error;
     return data.signedUrl;
   }
