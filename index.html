@@ -10712,7 +10712,7 @@ function isoDate(d){
 function orderDueDates(){
   const deliveryIso = fv('finalETA') || fv('eta') || '';
   const today = new Date(londonIsoDate() + 'T00:00:00'); // London date, as on the invoice
-  const custDate = computeDueDate(deliveryIso, getPaymentLine(), today);
+  const custDate = computeDueDate(deliveryIso, getSaleTermsLine(), today);
   const supDate = computeDueDate(deliveryIso, getSupPaymentLine(), today);
   return {
     customerDueDate: (custDate && custDate !== today) ? isoDate(custDate) : '',
@@ -11331,7 +11331,7 @@ function computeInvoiceData(forceType){
     ? deliveries.map(d => d.dateIso ? formatDateForQuote(d.dateIso) : '(not set)').join('; ')
     : (deliveryDateIso ? formatDateForQuote(deliveryDateIso) : '');
   const locationText = deliveries.map(d => [d.port, d.location].filter(Boolean).join(', ')).filter(Boolean).join('; ');
-  const dueDateObj = computeDueDate(deliveryDateIso, getPaymentLine(), today);
+  const dueDateObj = computeDueDate(deliveryDateIso, getSaleTermsLine(), today);
   const orderRef = fv('orderNumberInvoice') || fv('quoteRef') || '';
   const vesselRef = vesselPaymentReference(resolveVesselId());
   const invoiceNumber = orderRef ? `${orderRef}-${vesselRef}`.replace(/-$/,'') : `RFQ${String(today.getFullYear()).slice(-2)}-DRAFT`;
@@ -11442,7 +11442,7 @@ function buildInvoicePdfHtml(plan){
           <div class="sep"></div>
           ${inv.isInterest ? fact('Original invoice', escHtml(inv.interest.originalNumber)) + fact('Original due date', escHtml(inv.interest.originalDueIso ? formatDateForQuote(inv.interest.originalDueIso) : '(not set)')) : ''}
           ${fact('Date of invoice', escHtml(formatDateForQuote(isoDate(today))))}
-          ${fact('Payment terms', escHtml(inv.isInterest ? 'Due on receipt' : (getPaymentLine() || '(not set)')))}
+          ${fact('Payment terms', escHtml(inv.isInterest ? 'Due on receipt' : (getSaleTermsLine() || '(not set)')))}
           ${fact('Payment due date', escHtml(dueText), 'due')}
           ${fact('Order currency', escHtml(cur))}
         </dl></div></div>
@@ -12655,6 +12655,12 @@ function getSupPaymentLine(){
   const idx = parseInt(v.substring(1));
   return PAYMENT_OPTIONS[idx];
 }
+// The terms the sale was agreed on: the Customer Confirmation's payment
+// terms (they start as the Quote's and can be changed there), or the
+// Quote's if the confirmation has none. Invoices and their due dates use
+// these (John, 21 Dec 2026: RF1792 was confirmed at 14 days but invoiced
+// at the Quote's 21).
+function getSaleTermsLine(){ return getCustPaymentLine() || getPaymentLine(); }
 function getCustPaymentLine(){
   const v = getRadioValue('custPayment');
   if(!v || v==='blank') return '';
