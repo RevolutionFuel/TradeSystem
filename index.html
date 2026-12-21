@@ -10474,6 +10474,8 @@ function buildPdfQuotationModel(docType, optionResolved){
     if(contactLine) toLines.push(`<span class="k">Contact</span> <strong>${escHtml(contactLine)}</strong>`);
     if(vesselName){
       toLines.push(`<span class="k">Master, Owner and Operator of</span> <strong>${escHtml(vesselName)}</strong>`);
+      // IMO under the vessel name, as on the invoice (John, 21 Dec 2026).
+      if(fv('vIMO')) toLines.push(`<span class="k">IMO</span> ${escHtml(fv('vIMO'))}`);
       if(ownerDisplayName) toLines.push(`<span class="k">and</span> <strong>${escHtml(ownerDisplayName)}</strong>`);
       if(owner && owner.address){
         const addr = formatAddressLines(owner.address);
@@ -10504,7 +10506,7 @@ function buildPdfQuotationModel(docType, optionResolved){
   if(isConfirmation){
     const ves = [];
     if(vesselName) ves.push(fact('Vessel', escHtml(vesselName)));
-    if(fv('vIMO')) ves.push(fact('IMO', escHtml(fv('vIMO'))));
+    if(fv('vIMO') && isSupplier) ves.push(fact('IMO', escHtml(fv('vIMO'))));
     if(fv('vFlag')) ves.push(fact('Flag', escHtml(flagName(fv('vFlag')))));
     // No registered owner on the Supplier Nomination (John, 21 Dec 2026).
     if(fv('vOwner') && !isSupplier) ves.push(fact('Registered owner', escHtml(fv('vOwner'))));
@@ -10529,7 +10531,6 @@ function buildPdfQuotationModel(docType, optionResolved){
   } else {
     const ves = [], del = [];
     if(vesselName) ves.push(fact('Vessel', escHtml(vesselName)));
-    if(fv('vIMO')) ves.push(fact('IMO / Official No.', escHtml(fv('vIMO'))));
     if(!multiPdf){
       if(fv('port')) del.push(fact('Port of delivery', escHtml(fv('port'))));
       if(fv('portLocation')) del.push(fact('Location', escHtml(fv('portLocation'))));
@@ -10550,7 +10551,7 @@ function buildPdfQuotationModel(docType, optionResolved){
     customer: '<b>Order confirmation \u2014 not an invoice.</b> Please do not pay against this document; our invoice will follow delivery.'
   };
   const firstPage = `${notices[docType] ? `<div class="notice"><span class="i">i</span><span>${notices[docType]}</span></div>` : ''}
-    <div class="parties top-${PDF_TOP_STYLE}">
+    <div class="parties">
       <div><div class="label"><span class="num">1</span>${escHtml(label)}</div><div class="box addr">${toLines.map(l => `<div>${l}</div>`).join('') || '&nbsp;'}</div></div>
       ${detailsHtml ? `<div><div class="label"><span class="num">2</span>${escHtml(detailsLabel)}</div><div class="box"><dl class="facts">${detailsHtml}</dl></div></div>` : ''}
     </div>`;
@@ -10719,7 +10720,7 @@ function renderCommercialPdfHtml(model, plan){
          --acc:#F7BF4A; --acc-fg:#1F064F; --tint:#FFF8ED; --tint-line:#FEEED2; --tint-fg:#7F5609; --link:#F7BF4A; }
   *{ box-sizing:border-box; margin:0; padding:0; }
   html,body{ background:#fff; }
-  body{ font-family:'RF Inter','Inter','Segoe UI',Arial,sans-serif; color:#1F064F; font-size:8.4pt; line-height:1.36; font-feature-settings:"tnum" 1; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  body{ font-family:'RF Inter','Inter','Segoe UI',Arial,sans-serif; color:#1F064F; font-size:8.6pt; line-height:1.36; font-feature-settings:"tnum" 1; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
   .print-bar{ background:#FBEAD1; padding:10px 16px; display:flex; justify-content:space-between; align-items:center; font-size:11pt; font-family:Arial,sans-serif; }
   .print-bar button{ background:#1F064F; color:#fff; border:none; padding:8px 16px; border-radius:6px; font-size:10.5pt; cursor:pointer; }
   .page{ width:210mm; height:297mm; display:flex; flex-direction:column; overflow:hidden; page-break-after:always; break-after:page; }
@@ -10741,17 +10742,12 @@ function renderCommercialPdfHtml(model, plan){
   .notice{ margin:calc(3mm + 2.5mm * var(--s)) 0 0; display:flex; align-items:center; gap:2.4mm; background:var(--tint); border:0.3mm solid var(--tint-line); border-radius:2mm; padding:1.5mm 3mm; color:var(--tint-fg); font-size:7.8pt; }
   .notice .i{ width:4.4mm; height:4.4mm; border-radius:50%; background:var(--acc); color:var(--acc-fg); font-weight:700; font-size:7pt; display:flex; align-items:center; justify-content:center; flex:none; }
   .notice b{ font-weight:700; }
-  h2{ font-size:10pt; font-weight:700; padding-bottom:1.1mm; border-bottom:0.45mm solid #1F064F; margin:calc(3mm + 5mm * var(--s)) 0 calc(1.8mm + 1.4mm * var(--s)); }
+  h2{ font-size:10.5pt; font-weight:700; padding-bottom:1.1mm; border-bottom:0.45mm solid #1F064F; margin:calc(3mm + 5mm * var(--s)) 0 calc(1.8mm + 1.4mm * var(--s)); }
   .num{ display:inline-flex; align-items:center; justify-content:center; width:4.2mm; height:4.2mm; border-radius:50%; background:var(--acc); color:var(--acc-fg); font-size:6.4pt; font-weight:700; flex:none; line-height:1; }
   .parties{ display:grid; grid-template-columns:1fr 1.08fr; gap:5mm; margin-top:calc(3mm + 4mm * var(--s)); }
   .parties>div{ display:flex; flex-direction:column; min-width:0; }
   .parties .box{ flex:1; }
   dl.facts .sep{ grid-column:1/-1; border-top:0.3mm solid #EFEFF8; margin:calc(0.6mm + 0.6mm * var(--s)) 0; }
-  .parties.top-open{ gap:0; grid-template-columns:1fr 1fr; }
-  .parties.top-open .box{ border:0; border-radius:0; padding:0.6mm 6mm 0.6mm 0; }
-  .parties.top-open > div + div .box{ border-left:0.3mm solid #DFDEE7; padding-left:6mm; padding-right:0; }
-  .parties.top-open > div + div .label{ padding-left:6mm; }
-  .parties.top-open{ border-top:0.3mm solid #DFDEE7; border-bottom:0.3mm solid #DFDEE7; padding:calc(2.6mm + 1.6mm * var(--s)) 0; }
   .label{ font-size:7.2pt; font-weight:600; display:flex; align-items:center; gap:1.6mm; margin-bottom:calc(1.3mm + 0.6mm * var(--s)); }
   .box{ border:0.3mm solid #DFDEE7; border-radius:2mm; padding:calc(2mm + 1.2mm * var(--s)) 3mm; }
   .addr{ line-height:1.3; }
@@ -10762,7 +10758,7 @@ function renderCommercialPdfHtml(model, plan){
   dl.facts dd{ min-width:0; overflow-wrap:anywhere; }
   dl.facts dd{ font-weight:600; }
   table{ width:100%; border-collapse:separate; border-spacing:0; border:0.3mm solid #DFDEE7; border-radius:2mm; overflow:hidden; }
-  thead th{ background:var(--tint); color:var(--tint-fg); font-size:7.2pt; font-weight:600; text-align:left; padding:calc(1.4mm + 0.8mm * var(--s)) 2.2mm; border-bottom:0.3mm solid var(--tint-line); white-space:nowrap; }
+  thead th{ background:var(--tint); color:var(--tint-fg); font-size:7.3pt; font-weight:600; text-align:left; padding:calc(1.4mm + 0.8mm * var(--s)) 2.2mm; border-bottom:0.3mm solid var(--tint-line); white-space:nowrap; }
   tbody td{ padding:calc(0.8mm + 1.4mm * var(--s)) 2.2mm; border-bottom:0.3mm solid #EFEFF8; vertical-align:top; }
   tbody tr:last-child td{ border-bottom:0; }
   th.r,td.r{ text-align:right; } td.r{ white-space:nowrap; }
@@ -10778,8 +10774,8 @@ function renderCommercialPdfHtml(model, plan){
   ul.specs li:before{ content:""; position:absolute; left:0.5mm; top:1.35mm; width:1mm; height:1mm; border-radius:50%; background:#A9A8B5; }
   .per{ color:#62626E; }
   .excl{ color:#B3492E; }
-  .tnote{ font-size:7.4pt; margin-top:1.4mm; }
-  .cont{ font-size:7.3pt; color:#62626E; text-align:right; margin-top:1.4mm; font-style:italic; }
+  .tnote{ font-size:7.6pt; margin-top:1.4mm; }
+  .cont{ font-size:7.4pt; color:#62626E; text-align:right; margin-top:1.4mm; font-style:italic; }
   .opt-head{ margin:2.6mm 0 1.6mm; }
   .opt-title{ font-size:9pt; font-weight:700; }
   .opt-del{ font-size:7.8pt; margin-top:0.4mm; }
@@ -10788,20 +10784,20 @@ function renderCommercialPdfHtml(model, plan){
   .terms-mini dt{ color:#62626E; } .terms-mini dd{ font-weight:600; }
   .est{ min-width:86mm; max-width:128mm; flex:none; border:0.6mm solid var(--acc); border-radius:2mm; padding:calc(1.8mm + 1.2mm * var(--s)) 3mm; display:flex; justify-content:space-between; align-items:center; gap:4mm; background:#fff; }
   .est .k{ flex:1; min-width:34mm; }
-  .est .k{ font-weight:600; font-size:8.2pt; color:#1F064F; }
+  .est .k{ font-weight:600; font-size:8.6pt; color:#1F064F; }
   .est .k small{ display:block; font-weight:500; color:#62626E; font-size:6.8pt; }
   .est .v{ font-weight:700; font-size:12pt; color:#1F064F; white-space:nowrap; text-align:right; display:flex; flex-direction:column; }
   .est.grand .v{ font-size:10pt; white-space:normal; }
   ul.clean{ list-style:none; }
-  ul.clean li{ position:relative; padding-left:3.2mm; margin-bottom:calc(0.8mm + 1mm * var(--s)); font-size:7.4pt; line-height:1.33; color:#2D2C37; }
+  ul.clean li{ position:relative; padding-left:3.2mm; margin-bottom:calc(0.8mm + 1mm * var(--s)); font-size:7.3pt; line-height:1.33; color:#2D2C37; }
   ul.clean li:before{ content:""; position:absolute; left:0.4mm; top:1.45mm; width:1.3mm; height:1.3mm; border-radius:50%; background:var(--acc); }
   ol.cond{ counter-reset:c; list-style:none; columns:2; column-gap:5mm; }
   ol.cond li{ counter-increment:c; position:relative; padding-left:4.6mm; margin-bottom:calc(0.8mm + 1mm * var(--s)); font-size:6.9pt; line-height:1.28; color:#2D2C37; break-inside:avoid; }
   ol.cond li:before{ content:counter(c); position:absolute; left:0; top:0.2mm; width:3.3mm; height:3.3mm; border-radius:50%; background:var(--tint-line); color:var(--tint-fg); font-size:5.8pt; font-weight:700; display:flex; align-items:center; justify-content:center; }
   a{ color:#1F064F; font-weight:600; text-decoration:none; border-bottom:0.3mm solid var(--link); }
-  .terms{ border:0.3mm solid #DFDEE7; border-radius:2mm; padding:calc(2mm + 1.2mm * var(--s)) 3mm; font-size:7.4pt; line-height:1.34; color:#2D2C37; display:flex; gap:2.4mm; }
+  .terms{ border:0.3mm solid #DFDEE7; border-radius:2mm; padding:calc(2mm + 1.2mm * var(--s)) 3mm; font-size:7.3pt; line-height:1.34; color:#2D2C37; display:flex; gap:2.4mm; }
   .terms.lead{ border-color:var(--tint-line); background:var(--tint); color:#1F064F; font-weight:600; font-size:7.8pt; align-items:center; margin-bottom:calc(2mm + 1.4mm * var(--s)); }
-  .foot{ border-top:0.6mm solid var(--rule); padding-top:2mm; display:flex; justify-content:space-between; align-items:flex-end; gap:5mm; font-size:6.7pt; color:#62626E; margin-top:3mm; }
+  .foot{ border-top:0.6mm solid var(--rule); padding-top:2mm; display:flex; justify-content:space-between; align-items:flex-end; gap:5mm; font-size:6.9pt; color:#62626E; margin-top:3mm; }
   .foot b{ color:#1F064F; font-weight:600; }
   .foot .pg{ font-weight:600; color:#1F064F; white-space:nowrap; }
   @media screen { body{ background:#E9E8EF; } .page{ background:#fff; margin:12px auto; box-shadow:0 1px 6px rgba(0,0,0,.15); } }
@@ -10822,9 +10818,9 @@ function renderCommercialPdfHtml(model, plan){
 // above the footer. Documents that run to more pages keep normal spacing.
 // If the spacing is fully open and there is still room, the text grows too
 // (CSS --z, up to PDF_SPREAD_TEXT_MAX), header band and footer excepted.
-let PDF_SPREAD_TEXT_MAX = 1.12;
-let PDF_TOP_STYLE = 'boxes';   // 'boxes' (like the invoice) or 'open' - draft choice
-let PDF_SPREAD_SPACE_MAX = 1.4;
+// Text stays at the invoice's sizes (John, 21 Dec 2026): only the spacing opens up.
+let PDF_SPREAD_TEXT_MAX = 1;
+let PDF_SPREAD_SPACE_MAX = 1.6;
 function withPdfSpread(html, s, z){
   if(!(s > 0) && !(z > 1)) return html;
   return html.replace('</head>', `<style>:root{ --s:${s.toFixed(3)}; }${z > 1 ? `.page .inner > :not(.foot):not(.grow), .page > :not(.foot):not(.grow):not(.hdr):not(.sub):not(.band){ zoom:${z.toFixed(3)}; }` : ''}</style></head>`);
