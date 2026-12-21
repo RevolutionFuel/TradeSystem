@@ -189,7 +189,9 @@
   .nominate-opt.current{background:#FBF6EA;}
   #orderSaveBtn.save-state-gray{background:#B0B0B0; color:#fff; cursor:not-allowed;}
   #orderSaveBtn.save-state-red{background:var(--bad); color:#fff;}
-  #orderSaveBtn.save-state-green{background:var(--good); color:#fff;}
+  #orderSaveBtn.save-state-green{background:var(--good); color:#fff; cursor:default;}
+  #orderSaveBtn.save-state-amber{background:#E7B54A; color:#3C2400; cursor:default;}
+  #orderSaveBtn.save-status{border:none;}
   .tsb-save-item{display:inline-flex; align-items:center; gap:8px; margin-left:auto; padding-left:14px;}
   .tsb-save-item #orderSaveBtn{padding:4px 12px; font-size:11px; border-radius:20px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em;}
   .tsb-save-item .unsaved-banner{padding:4px 12px; font-size:11px; border-radius:20px;}
@@ -2727,7 +2729,7 @@ async function connectOutlook(){
 }
 function connectOutlookViaRedirect(){
   if(orderIsDirty){
-    const proceed = confirm('Connecting Outlook this way will leave this page and come back — any unsaved changes to the order you\'re working on will be lost.\n\nSave your order first (the Save button in the bar at the top of the deal), or press Cancel to stay here.');
+    const proceed = confirm('Connecting Outlook this way will leave this page and come back — any unsaved changes to the order you\'re working on will be lost.\n\nWait until the bar at the top of the deal says Saved, or press Cancel to stay here.');
     if(!proceed) return;
   }
   msalInstance.loginRedirect({ scopes: GRAPH_SCOPES }).catch(function(e){
@@ -2795,7 +2797,7 @@ async function getGraphToken(){
         console.warn('TS: acquireTokenPopup failed, falling back to acquireTokenRedirect', popupError);
       }
       if(orderIsDirty){
-        const proceed = confirm('Outlook needs you to sign in again, which means leaving this page and coming back — any unsaved changes to the order you\'re working on will be lost.\n\nSave your order first (the Save button in the bar at the top of the deal), or press Cancel to stay here.');
+        const proceed = confirm('Outlook needs you to sign in again, which means leaving this page and coming back — any unsaved changes to the order you\'re working on will be lost.\n\nWait until the bar at the top of the deal says Saved, or press Cancel to stay here.');
         if(!proceed) throw new Error('cancelled');
       }
       await msalInstance.acquireTokenRedirect({ scopes: GRAPH_SCOPES, account: graphAccount });
@@ -5649,15 +5651,56 @@ function hasAnyOrderContent(){
 let appStartupComplete = false;
 let startupRestoring = false; // true while start() itself restores the last view
 function checkDirtyState(){
+  const nowJson = stateForComparison(collectQuoteState());
   if(lastSavedStateJson === null){
     orderIsDirty = hasAnyOrderContent();
   } else {
-    orderIsDirty = stateForComparison(collectQuoteState()) !== lastSavedStateJson;
+    orderIsDirty = nowJson !== lastSavedStateJson;
   }
   updateSaveBar();
   if(appStartupComplete) saveOrderDraftToLocalStorage();
+  maybeAutosave(nowJson);
 }
 setInterval(checkDirtyState, 1500);
+
+// Autosave (John, 21 Dec 2026): a deal saves itself a moment after the last
+// change - no Save button. Waits until nothing has changed for
+// AUTOSAVE_QUIET_MS (so a save doesn't fire mid-typing), then saves through
+// saveOrderToDatabase() exactly as the button did, including the check for a
+// newer save by someone else. A failed save is retried, waiting longer each
+// time (up to a minute); if someone else saved the deal and the person
+// chooses not to replace it, autosave holds until they decide (click the
+// status in the bar). Leaving the page or switching tab saves straight away.
+const AUTOSAVE_QUIET_MS = 2500;
+let autosaveSeenJson = null, autosaveChangedAt = 0;
+let autosaveFailures = 0, autosaveRetryAt = 0;
+let autosaveHeld = false;        // a newer save elsewhere, and the person chose not to replace it
+let autosaveLastError = false;   // the last save attempt failed
+function maybeAutosave(nowJson, immediate){
+  if(!appStartupComplete || startupRestoring || orderSaveInProgress || orderStateLoading > 0) return;
+  if(!orderIsDirty || !hasAnyOrderContent()){ autosaveSeenJson = nowJson; return; }
+  if(!window.TS || !window.TS.saveOrder || autosaveHeld) return;
+  if(document.getElementById('saveConflictOverlay')) return;
+  const now = Date.now();
+  if(nowJson !== autosaveSeenJson){ autosaveSeenJson = nowJson; autosaveChangedAt = now; if(!immediate) return; }
+  if(!immediate && now - autosaveChangedAt < AUTOSAVE_QUIET_MS) return;
+  if(autosaveLastError && now < autosaveRetryAt) return;
+  saveOrderToDatabase({ auto: true });
+}
+function saveNowIfPending(){
+  try{
+    if(!orderIsDirty) return;
+    maybeAutosave(stateForComparison(collectQuoteState()), true);
+  }catch(e){ console.warn('TS: immediate save failed to start', e); }
+}
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') saveNowIfPending(); });
+window.addEventListener('pagehide', saveNowIfPending);
+// The status pill in the deal bar: retries a failed save, or reopens the
+// choice after a newer save elsewhere.
+function onSaveStatusClick(){
+  if(orderSaveInProgress) return;
+  if(autosaveHeld || autosaveLastError || orderIsDirty){ autosaveHeld = false; saveOrderToDatabase(); }
+}
 // A plain browser refresh wipes every in-memory JS variable, including the
 // whole order being worked on - previously only *which page* was open
 // survived that (see ts-last-view/ts-last-order-page below), leaving the
@@ -5707,25 +5750,41 @@ function updateSaveBar(){
   const banner = document.getElementById('unsavedBanner');
   const btn = document.getElementById('orderSaveBtn');
   if(!banner || !btn) return;
-  banner.style.display = orderIsDirty ? 'inline-flex' : 'none';
-  btn.classList.remove('save-state-gray','save-state-red','save-state-green');
-  const hasOrderNumber = hasOrderNumberSet();
+  banner.style.display = 'none';
+  btn.classList.remove('save-state-gray','save-state-red','save-state-green','save-state-amber');
+  btn.title = '';
   if(!hasAnyOrderContent()){
     btn.textContent = 'Not started';
     btn.classList.add('save-state-gray');
     btn.disabled = true;
-  } else if(orderIsDirty){
-    btn.textContent = hasOrderNumber ? 'Save Order' : 'Save Enquiry';
+  } else if(orderSaveInProgress){
+    btn.textContent = 'Saving\u2026';
+    btn.classList.add('save-state-amber');
+    btn.disabled = true;
+  } else if(autosaveHeld){
+    btn.textContent = 'Not saved \u2013 click';
+    btn.title = 'This deal was saved again by someone else (or in another tab) after you opened it. Click to choose what to do.';
     btn.classList.add('save-state-red');
     btn.disabled = false;
+  } else if(orderIsDirty && autosaveLastError){
+    btn.textContent = 'Not saved \u2013 retry';
+    btn.title = 'Saving failed (check the connection). It will try again by itself; click to try now.';
+    btn.classList.add('save-state-red');
+    btn.disabled = false;
+  } else if(orderIsDirty){
+    btn.textContent = 'Saving\u2026';
+    btn.title = 'Saves automatically a moment after your last change.';
+    btn.classList.add('save-state-amber');
+    btn.disabled = false;
   } else {
-    btn.textContent = hasOrderNumber ? 'Saved Order' : 'Saved Enquiry';
+    btn.textContent = 'Saved';
+    btn.title = 'All changes are saved.';
     btn.classList.add('save-state-green');
     btn.disabled = false;
   }
 }
 window.addEventListener('beforeunload', function(e){
-  if(orderIsDirty){ e.preventDefault(); e.returnValue = ''; }
+  if(orderIsDirty){ saveNowIfPending(); e.preventDefault(); e.returnValue = ''; }
 });
 
 function resolveVesselId(){
@@ -6044,21 +6103,24 @@ function buildMultiPortSaveState(state){
     orderProductLines: productLines
   }, totals);
 }
-async function saveOrderToDatabase(){
+// opts.auto: started by autosave - failures are retried quietly (shown in
+// the bar) instead of an alert.
+async function saveOrderToDatabase(opts){
+  const auto = !!(opts && opts.auto);
   if(orderSaveInProgress) return;
-  const btn = document.getElementById('orderSaveBtn');
   if(!window.TS || !window.TS.saveOrder){
-    alert('Saving to the database needs the database connection \u2014 not available right now. Your work is still safe on this device \u2014 try saving again once you\u2019re back online.');
+    if(!auto) alert('Saving to the database needs the database connection \u2014 not available right now. Your work is still safe on this device \u2014 try saving again once you\u2019re back online.');
     return;
   }
   orderSaveInProgress = true;
-  if(btn){ btn.disabled = true; btn.textContent = 'Saving...'; }
+  updateSaveBar();
   try{
     // Saved again since it was opened (the other broker, or another tab)?
     // Asked before anything else, so cancelling uses up no order number.
     const conflict = await checkSaveConflict();
-    if(conflict === 'cancel') return;
-    if(conflict === 'reload'){ await reloadSavedVersion(); return; }
+    if(conflict === 'cancel'){ autosaveHeld = true; return; }
+    if(conflict === 'reload'){ autosaveHeld = false; orderSaveInProgress = false; await reloadSavedVersion(); return; }
+    autosaveHeld = false;
     // If an order number was requested (via "Assign next") but not yet
     // actually generated, this is the one, only moment it gets pulled from
     // the sequence - guarantees the counter is never touched for an order
@@ -6093,6 +6155,7 @@ async function saveOrderToDatabase(){
         syncCancelReasonColumn();
         lastSavedStateJson = stateForComparison(collectQuoteState());
         orderIsDirty = false;
+        autosaveLastError = false; autosaveFailures = 0;
         updateSaveBar();
         break;
       }catch(e){
@@ -6111,10 +6174,12 @@ async function saveOrderToDatabase(){
     }
   }catch(e){
     console.error('TS: saveOrder failed', e);
-    alert('Could not save to the database right now. Your work is still safe on this device \u2014 check your connection and try again.');
+    autosaveLastError = true;
+    autosaveFailures++;
+    autosaveRetryAt = Date.now() + Math.min(60000, 5000 * Math.pow(2, autosaveFailures - 1));
+    if(!auto) alert('Could not save to the database right now. Your work is still safe on this device and will be saved automatically once the connection is back.');
   }finally{
     orderSaveInProgress = false;
-    if(btn) btn.disabled = false;
     updateSaveBar();
   }
 }
@@ -6147,13 +6212,18 @@ document.addEventListener('keydown', e => {
   e.preventDefault();
   saveOrderToDatabase();
 });
+// "21 Dec, 09:48" in London time.
+function londonStampText(iso){
+  try{ return new Date(iso).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+  catch(e){ return ''; }
+}
 function showSaveConflictModal(savedAtIso, deleted){
   return new Promise(resolve => {
     const existing = document.getElementById('saveConflictOverlay');
     if(existing) existing.remove();
     const ref = fv('orderNumberSupply') || fv('orderNumberCustomer') || fv('orderNumberInvoice') || fv('quoteRef') || '';
     const vessel = fv('vessel') || fv('vesselOrder') || '';
-    const when = savedAtIso ? statusHistoryWhen(savedAtIso) : '';
+    const when = savedAtIso ? londonStampText(savedAtIso) : '';
     const title = deleted ? 'This deal was deleted after you opened it' : 'This deal was saved again after you opened it';
     const text = deleted
       ? 'It was deleted by the other broker, or in another tab. Saving now writes your changes to the deleted deal, which stays out of the lists.'
@@ -6233,7 +6303,17 @@ let orderLoadSeq = 0;
 function beginOrderLoad(){ return ++orderLoadSeq; }
 function isCurrentOrderLoad(t){ return t === orderLoadSeq; }
 // Returns true only if this order actually ended up on screen.
+// While a deal is being loaded or its saved state applied, what's on screen
+// is half one deal and half another - autosave must not run then.
+let orderStateLoading = 0;
 async function loadOrderFromDatabase(id, ticket){
+  orderStateLoading++;
+  try{
+    autosaveHeld = false; autosaveLastError = false; autosaveFailures = 0;
+    return await loadOrderFromDatabaseInner(id, ticket);
+  }finally{ orderStateLoading--; }
+}
+async function loadOrderFromDatabaseInner(id, ticket){
   if(!window.TS || !window.TS.loadOrder) return false;
   const t = ticket || beginOrderLoad();
   const row = await window.TS.loadOrder(id);
@@ -7086,8 +7166,11 @@ function hideOrderOpeningOverlay(){
   if(el) el.style.display = 'none';
 }
 async function openOrderFromDashboard(id){
-  if(orderIsDirty){
-    if(!confirm('You have unsaved changes on the current order. Opening a different one will discard them unless you save first. Continue anyway?')) return;
+  // Changes not saved yet (made in the last moment, or a save that failed)
+  // are saved first; only if that doesn't work is anything at risk.
+  if(orderIsDirty && hasAnyOrderContent()){
+    await saveOrderForEmailAction();
+    if(orderIsDirty && !confirm('The changes to the current deal could not be saved. Opening a different one will discard them. Continue anyway?')) return;
   }
   const t = beginOrderLoad();
   const r = (dashboardRows || []).find(x => x.id === id);
@@ -12961,7 +13044,7 @@ function renderTradeSummaryBar(){
   const saveHtml = `<span class="tsb-item tsb-save-item">
     <span id="unsavedBanner" class="unsaved-banner" style="display:none;">\u26a0 Unsaved</span>
     <button class="btn-ghost btn-sm" onclick="startNewOrderFromBar()" title="Clears everything — vessel, supplier, products, pricing, all pages — to start a new order">New order</button>
-    <button id="orderSaveBtn" class="btn-primary btn-sm" onclick="saveOrderToDatabase()">Save</button>
+    <button id="orderSaveBtn" class="btn-sm save-status" onclick="onSaveStatusClick()">Saved</button>
   </span>`;
   // The info items (status + vessel/port/etc) are joined with dividers and
   // left-aligned as a group; the save pill is appended separately (no
@@ -14700,6 +14783,10 @@ function showManualCopyModal(html){
 // before navigating, so the Details page never renders with the previous
 // order's data still lingering for a moment mid-clear.
 async function startNewOrderFromBar(){
+  if(orderIsDirty && hasAnyOrderContent()){
+    await saveOrderForEmailAction();
+    if(orderIsDirty && !confirm('The changes to the current deal could not be saved. Starting a new one will discard them. Continue anyway?')) return;
+  }
   await clearOrder();
   switchOrderPage('order');
 }
@@ -19303,6 +19390,11 @@ function normaliseLoadedProductBlock(b){
   return block;
 }
 async function applyQuoteState(data){
+  orderStateLoading++;
+  try{ return await applyQuoteStateInner(data); }
+  finally{ orderStateLoading--; }
+}
+async function applyQuoteStateInner(data){
   attachSpecsManuallySet = { quote:false, customer:false };
   // Whatever order was on screen before - its options must not soak up
   // this order's fields while they're being filled in below.
