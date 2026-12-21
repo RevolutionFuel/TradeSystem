@@ -10138,8 +10138,9 @@ function pdfLogoSrc(){
 // Confirmation: gold band, purple writing and logo, gold accents, no notice,
 // and a Supplier and Partner Code of Conduct statement in place of terms of
 // sale. Company name and signatory sit in the band under the logo; the
-// email sign-off lines ("Many thanks for your order." etc.) stay in the
-// emails only.
+// email greeting, opening line and sign-off lines ("Many thanks for your
+// order." etc.) stay in the emails only (John, 20-21 Dec 2026); the
+// quotation's contact is named in its "Quotation for" box instead.
 //
 // Which fields each document shows is unchanged from the previous layout:
 // same recipient block, delivery and vessel details, local agent, order
@@ -10229,10 +10230,10 @@ function buildPdfQuotationModel(docType, optionResolved){
     const vesselRecord = VESSELS.find(v => v.name.trim().toLowerCase() === vesselName.trim().toLowerCase());
     const owner = vesselRecord ? ownerRecord(vesselRecord.ownerId) : null;
     const ownerDisplayName = fv('vOwner');
-    if(docType === 'customer'){
-      const custContact = buildContactLineFromContacts(custSelectedContacts);
-      if(custContact) toLines.push(`<span class="k">Contact</span> <strong>${escHtml(custContact)}</strong>`);
-    }
+    // The contact(s) picked on the Customer or Quote page - the people the
+    // email goes to - by their full, formal name.
+    const contactLine = buildContactLineFromContacts(docType === 'customer' ? custSelectedContacts : quoteSelectedContacts);
+    if(contactLine) toLines.push(`<span class="k">Contact</span> <strong>${escHtml(contactLine)}</strong>`);
     if(vesselName){
       toLines.push(`<span class="k">Master, Owner and Operator of</span> <strong>${escHtml(vesselName)}</strong>`);
       if(ownerDisplayName) toLines.push(`<span class="k">and</span> <strong>${escHtml(ownerDisplayName)}</strong>`);
@@ -10316,11 +10317,6 @@ function buildPdfQuotationModel(docType, optionResolved){
     <div class="panels" style="grid-template-columns:${panels.map(p => p.w).join(' ')}">${panels.map((p, i) => `<div><div class="label"><span class="num">${i + 1}</span>${escHtml(p.label)}</div><div class="box${p.addr ? ' addr' : ''}">${p.html || '&nbsp;'}</div></div>`).join('')}</div>
     ${agentHtml}`;
   block(firstPage, { first: true });
-
-  if(!isConfirmation){
-    const greeting = fv('greeting') || greetingText('Captain,');
-    block(`<div class="intro"><p>${escHtml(greeting)}</p><p>${escHtml(getOpeningLine())}</p></div>`);
-  }
 
   const totalLabel = docType === 'customer' ? 'Estimated order total' : 'Estimated total';
   const estBox = (totals, lbl, sub) => totals.length ? `<div class="est"><span class="k">${escHtml(lbl)}${sub ? `<small>${escHtml(sub)}</small>` : ''}</span><span class="v">${totals.map(t => `<span>${escHtml(t.currency)} ${escHtml(t.num)}</span>`).join('')}</span></div>` : '';
@@ -10514,8 +10510,6 @@ function renderCommercialPdfHtml(model, plan){
   .agent{ margin-top:2.4mm; }
   .agent-line{ display:flex; flex-wrap:wrap; column-gap:5mm; row-gap:0.6mm; }
   .agent-notes{ margin-top:0.8mm; }
-  .intro{ margin-top:3mm; }
-  .intro p+p{ margin-top:0.8mm; }
   table{ width:100%; border-collapse:separate; border-spacing:0; border:0.3mm solid #DFDEE7; border-radius:2mm; overflow:hidden; }
   thead th{ background:var(--tint); color:var(--tint-fg); font-size:7.2pt; font-weight:600; text-align:left; padding:1.4mm 2.2mm; border-bottom:0.3mm solid var(--tint-line); white-space:nowrap; }
   tbody td{ padding:0.8mm 2.2mm; border-bottom:0.3mm solid #EFEFF8; vertical-align:top; }
