@@ -10454,7 +10454,7 @@ function buildPdfQuotationModel(docType, optionResolved){
     const supplierNameText = getCurrentSupplierName();
     if(supplierNameText){
       const supContact = buildContactLineFromContacts(supSelectedContacts);
-      if(supContact) toLines.push(`<span class="k">Contact</span> <strong>${escHtml(supContact)}</strong>`);
+      if(supContact) toLines.push(`<span class="k">Contact</span> <strong>${escHtml(supContact)}</strong>`, PDF_ADDR_GAP);
       toLines.push(`<strong>${escHtml(supplierNameText)}</strong>`);
       const supplierRecord = SUPPLIERS.find(s => s.name.trim().toLowerCase() === supplierNameText.trim().toLowerCase());
       if(supplierRecord && supplierRecord.address){
@@ -10471,11 +10471,12 @@ function buildPdfQuotationModel(docType, optionResolved){
     // The contact(s) picked on the Customer or Quote page - the people the
     // email goes to - by their full, formal name.
     const contactLine = buildContactLineFromContacts(docType === 'customer' ? custSelectedContacts : quoteSelectedContacts);
-    if(contactLine) toLines.push(`<span class="k">Contact</span> <strong>${escHtml(contactLine)}</strong>`);
+    if(contactLine) toLines.push(`<span class="k">Contact</span> <strong>${escHtml(contactLine)}</strong>`, PDF_ADDR_GAP);
     if(vesselName){
       toLines.push(`<span class="k">Master, Owner and Operator of</span> <strong>${escHtml(vesselName)}</strong>`);
       // IMO under the vessel name, as on the invoice (John, 21 Dec 2026).
       if(fv('vIMO')) toLines.push(`<span class="k">IMO</span> ${escHtml(fv('vIMO'))}`);
+      if(ownerDisplayName || (owner && owner.address)) toLines.push(PDF_ADDR_GAP);
       if(ownerDisplayName) toLines.push(`<span class="k">and</span> <strong>${escHtml(ownerDisplayName)}</strong>`);
       if(owner && owner.address){
         const addr = formatAddressLines(owner.address);
@@ -10552,7 +10553,7 @@ function buildPdfQuotationModel(docType, optionResolved){
   };
   const firstPage = `${notices[docType] ? `<div class="notice"><span class="i">i</span><span>${notices[docType]}</span></div>` : ''}
     <div class="parties">
-      <div><div class="label"><span class="num">1</span>${escHtml(label)}</div><div class="box addr">${toLines.map(l => `<div>${l}</div>`).join('') || '&nbsp;'}</div></div>
+      <div><div class="label"><span class="num">1</span>${escHtml(label)}</div><div class="box addr">${toLines.filter((l, k, a) => l !== PDF_ADDR_GAP || (k > 0 && k < a.length - 1 && a[k + 1] !== PDF_ADDR_GAP)).map(l => l === PDF_ADDR_GAP ? '<div class="gap"></div>' : `<div>${l}</div>`).join('') || '&nbsp;'}</div></div>
       ${detailsHtml ? `<div><div class="label"><span class="num">2</span>${escHtml(detailsLabel)}</div><div class="box"><dl class="facts">${detailsHtml}</dl></div></div>` : ''}
     </div>`;
   block(firstPage, { first: true });
@@ -10747,6 +10748,7 @@ function renderCommercialPdfHtml(model, plan){
   .parties{ display:grid; grid-template-columns:1fr 1.08fr; gap:5mm; margin-top:calc(3mm + 4mm * var(--s)); }
   .parties>div{ display:flex; flex-direction:column; min-width:0; }
   .parties .box{ flex:1; }
+  .addr .gap{ height:calc(1.8mm + 0.6mm * var(--s)); }
   dl.facts .sep{ grid-column:1/-1; border-top:0.3mm solid #EFEFF8; margin:calc(0.6mm + 0.6mm * var(--s)) 0; }
   .label{ font-size:7.2pt; font-weight:600; display:flex; align-items:center; gap:1.6mm; margin-bottom:calc(1.3mm + 0.6mm * var(--s)); }
   .box{ border:0.3mm solid #DFDEE7; border-radius:2mm; padding:calc(2mm + 1.2mm * var(--s)) 3mm; }
@@ -10820,6 +10822,8 @@ function renderCommercialPdfHtml(model, plan){
 // (CSS --z, up to PDF_SPREAD_TEXT_MAX), header band and footer excepted.
 // Text stays at the invoice's sizes (John, 21 Dec 2026): only the spacing opens up.
 let PDF_SPREAD_TEXT_MAX = 1;
+// A gap between groups of lines in the recipient box (John, 21 Dec 2026).
+const PDF_ADDR_GAP = '\u0000gap';
 let PDF_SPREAD_SPACE_MAX = 1.6;
 function withPdfSpread(html, s, z){
   if(!(s > 0) && !(z > 1)) return html;
