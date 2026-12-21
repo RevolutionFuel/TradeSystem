@@ -10618,14 +10618,11 @@ function buildPdfQuotationModel(docType, optionResolved){
       const price = (l.priceNum ? (l.isPercentage ? `${escHtml(l.priceNum)}%` : `${curPrefix}${rangeBreak(escHtml(l.priceNum))}${l.perText ? ` <span class="per">${escHtml(l.perText)}</span>` : ''}`) : '')
         + (l.priceNum && l.priceConvNum ? `<div class="conv">approx. ${curPrefix}${escHtml(l.priceConvNum)} ${escHtml(l.priceConvPer)}</div>` : '');
       const sub = l.excluded ? '<span class="excl">\u2014 *</span>' : (l.subNum ? `${curPrefix}${rangeBreak(escHtml(l.subNum))}` : '');
-      let html = `<tr class="${l.indent ? 'fee' : ''}"><td class="n">${l.indent ? '' : `<span class="num">${++no}</span>`}</td><td class="p">${escHtml(l.label)}</td><td class="r">${rangeBreak(escHtml(l.qtyText))}${l.qtyConvText ? `<div class="conv">= ${rangeBreak(escHtml(l.qtyConvText))}</div>` : ''}</td><td class="r">${price}</td><td class="r">${sub}</td></tr>`;
-      if(!l.indent && l.block && specBlocks){
-        const items = pdfProductSpecItems(l.block, docType);
-        if(items.length){
-          html = html.replace('<tr class="">', '<tr class="hasspec">');
-          html += `<tr class="specrow"><td></td><td colspan="4"><ul class="specs">${items.map(t => `<li>${t}</li>`).join('')}</ul></td></tr>`;
-        }
-      }
+      // Product details listed right under the product name, in its own
+      // cell (John, 21 Dec 2026), so they don't wait for the other columns.
+      const specItems = (!l.indent && l.block && specBlocks) ? pdfProductSpecItems(l.block, docType) : [];
+      const specHtml = specItems.length ? `<ul class="specs">${specItems.map(t => `<li>${t}</li>`).join('')}</ul>` : '';
+      let html = `<tr class="${l.indent ? 'fee' : ''}"><td class="n">${l.indent ? '' : `<span class="num">${++no}</span>`}</td><td class="p">${escHtml(l.label)}${specHtml}</td><td class="r">${rangeBreak(escHtml(l.qtyText))}${l.qtyConvText ? `<div class="conv">= ${rangeBreak(escHtml(l.qtyConvText))}</div>` : ''}</td><td class="r">${price}</td><td class="r">${sub}</td></tr>`;
       units.push({ kind: 'row', table: tid, html });
     });
     if(data.lines.some(l => l.excluded)) block(`<div class="tnote excl">* Excludes item(s) where the price and quantity units could not be converted against each other.</div>`);
@@ -10809,8 +10806,7 @@ function renderCommercialPdfHtml(model, plan){
   tr.fee td{ background:#FCFCFE; }
   tr.fee td.p{ font-weight:500; padding-left:5.5mm; }
   tr.fee td.p:before{ content:"\\21B3\\00a0"; color:#62626E; }
-  tr.hasspec td{ border-bottom:0; padding-bottom:0.4mm; }
-  tr.specrow td{ color:#45444F; font-size:7.3pt; padding-top:0; padding-bottom:calc(1.2mm + 1.4mm * var(--s)); }
+  td.p ul.specs{ font-weight:400; color:#45444F; font-size:7.3pt; margin-top:calc(0.4mm + 0.4mm * var(--s)); }
   ul.specs{ list-style:none; }
   ul.specs li{ position:relative; padding-left:3mm; line-height:1.34; margin-top:calc(0.15mm + 0.35mm * var(--s)); }
   ul.specs li:before{ content:""; position:absolute; left:0.5mm; top:1.35mm; width:1mm; height:1mm; border-radius:50%; background:#A9A8B5; }
