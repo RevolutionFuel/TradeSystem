@@ -977,7 +977,7 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
       <div class="manage-actions">
         <form class="order-jump" id="orderJumpForm" onsubmit="event.preventDefault(); jumpToOrder();">
           <span class="order-jump-msg" id="orderJumpMsg" role="alert"></span>
-          <label class="order-jump-box" title="Type an order number and press Enter to open its deal summary"><span>RF</span><input type="text" id="orderJumpInput" inputmode="numeric" placeholder="Order no." autocomplete="off" spellcheck="false" aria-label="Jump to order number, after RF" oninput="orderJumpMessage('')" onkeydown="if(event.key==='Escape'){ this.value=''; orderJumpMessage(''); }"></label>
+          <label class="order-jump-box" title="Type an order number and press Enter to open its deal summary"><span>RF</span><input type="text" id="orderJumpInput" inputmode="numeric" placeholder="Order no." autocomplete="off" spellcheck="false" aria-label="Jump to order number, after RF" oninput="onOrderJumpInput()" onkeydown="if(event.key==='Escape'){ event.preventDefault(); clearOrderJump(true); }"></label>
           <button type="submit" class="btn-ghost btn-sm" id="orderJumpBtn">Go</button>
         </form>
         <button type="button" class="btn-sm manage-new" id="manageNewOrderBtn" onclick="startNewOrderFromManage()" title="Start a new order (the open deal is saved first)">New order</button>
@@ -6597,6 +6597,7 @@ function dashboardSearchRows(words){
 }
 function onDashboardSearchInput(value){
   dashboardSearchText = value || '';
+  clearOrderJump(); // one or the other decides the list
   renderDashboardList();
 }
 function clearDashboardSearch(){
@@ -6859,12 +6860,22 @@ function renderDashboardFilterBar(){
 }
 function setDashboardFilter(key){
   dashboardActiveFilter = key;
+  clearOrderJump();
   dashboardSearchText = ''; // picking a list means "show that list", not search results
   renderDashboardFilterBar();
   renderDashboardList();
 }
 function renderDashboardList(){
   const container = document.getElementById('dashboardListContainer');
+  const jump = orderJumpDigits();
+  if(jump){
+    if(!dashboardRows.length && !container.querySelector('.dash-section')) return; // still loading; drawn when it arrives
+    const matches = orderJumpMatches(jump);
+    container.innerHTML = dashboardKeyHtml() + dashboardSectionHtml('Orders starting RF' + jump, 'navy', matches.map(dashboardRowHtml),
+      'No order numbers start with RF' + jump + '.', null, false,
+      '<span class="dash-clear-search" onclick="clearOrderJump(true)">Clear</span>');
+    return;
+  }
   const words = dashboardSearchWords();
   if(words.length){
     const rows = sortDashboardRows(dashboardSearchRows(words)).map(dashboardRowHtml);
@@ -7031,17 +7042,52 @@ function orderJumpMessage(text){
   document.getElementById('orderJumpMsg').textContent = text;
   document.querySelector('#orderJumpForm .order-jump-box').classList.toggle('bad', !!text);
 }
+// While a number is being typed, the list below shows every order whose
+// number starts with it, newest first (John, 22 Dec 2026).
+function orderJumpDigits(){
+  const box = document.getElementById('orderJumpInput');
+  const m = box && box.value.trim().match(/^(?:RF)?[\s-]*(\d+)/i);
+  return m ? m[1] : '';
+}
+function orderJumpMatches(digits){
+  const num = r => (r.orderNumber || '').trim().toUpperCase();
+  return (dashboardRows || []).filter(r => num(r).startsWith('RF' + digits))
+    .sort((a, b) => num(b).localeCompare(num(a), 'en', { numeric: true }));
+}
+function onOrderJumpInput(){
+  orderJumpMessage('');
+  if(orderJumpDigits() && dashboardSearchText){
+    dashboardSearchText = '';
+    const search = document.getElementById('dashboardSearch');
+    if(search) search.value = '';
+  }
+  applyManageTab();
+  renderDashboardList();
+}
+// redraw: put the usual page back as well (the callers without it do so themselves).
+function clearOrderJump(redraw){
+  document.getElementById('orderJumpInput').value = '';
+  orderJumpMessage('');
+  applyManageTab();
+  if(redraw) renderDashboardList();
+}
 let orderJumpBusy = false;
 async function jumpToOrder(){
   if(orderJumpBusy) return;
   const box = document.getElementById('orderJumpInput'), btn = document.getElementById('orderJumpBtn');
-  const m = box.value.trim().match(/^(?:RF)?[\s-]*(\d+)/i);
-  if(!m){ orderJumpMessage(box.value.trim() ? 'Type the number after RF' : ''); box.focus(); return; }
-  const number = 'RF' + m[1];
+  const digits = orderJumpDigits();
+  if(!digits){ orderJumpMessage(box.value.trim() ? 'Type the number after RF' : ''); box.focus(); return; }
+  const number = 'RF' + digits;
   orderJumpBusy = true; btn.disabled = true;
   try{
     const row = (dashboardRows || []).find(r => (r.orderNumber || '').trim().toUpperCase() === number);
     let id = row && row.id;
+    // Part of a number: opens the only order it can be, or leaves the list to pick from.
+    if(!id){
+      const matches = orderJumpMatches(digits);
+      if(matches.length === 1) id = matches[0].id;
+      else if(matches.length){ orderJumpMessage('Pick one from the list'); box.focus(); return; }
+    }
     if(!id){
       // Not in the list on screen: it may still be loading, or the other
       // broker may only just have made the order.
@@ -7054,7 +7100,7 @@ async function jumpToOrder(){
     if(!id){ orderJumpMessage('No order ' + number); box.focus(); box.select(); return; }
     orderJumpMessage('');
     await openOrderFromDashboard(id);
-    if(!document.getElementById('viewDashboard').classList.contains('active')) box.value = '';
+    if(!document.getElementById('viewDashboard').classList.contains('active')) clearOrderJump(true);
   }catch(e){
     console.error('TS: jumpToOrder failed', e);
     orderJumpMessage('Could not look up ' + number + ' \u2013 try again');
@@ -7086,12 +7132,14 @@ let fxStatus = { loaded:false, loading:null, failed:[] };
 
 function switchManageTab(tab){
   manageTab = tab === 'summary' ? 'summary' : 'orders';
+  if(orderJumpDigits()){ clearOrderJump(); renderDashboardList(); }
   try{ localStorage.setItem('ts-manage-tab', manageTab); }catch(e){ /* fine */ }
   applyManageTab();
   if(manageTab === 'summary') renderManageSummary();
 }
 function applyManageTab(){
-  const isSum = manageTab === 'summary';
+  // Typing in the jump box shows its list of orders, on the Summary tab too.
+  const isSum = manageTab === 'summary' && !orderJumpDigits();
   const t1 = document.getElementById('manageTabOrders'), t2 = document.getElementById('manageTabSummary');
   if(t1){ t1.classList.toggle('active', !isSum); t1.setAttribute('aria-selected', String(!isSum)); }
   if(t2){ t2.classList.toggle('active', isSum); t2.setAttribute('aria-selected', String(isSum)); }
