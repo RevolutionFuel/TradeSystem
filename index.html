@@ -337,6 +337,10 @@
   @media (hover:hover){ .dash-row.tone-orange:hover{background:#FBE7CF;} }
   .dash-row.tone-stripes, .dash-pill.stripes{background:repeating-linear-gradient(135deg, #F4C4B8 0 7px, #FCEBE7 7px 14px);}
   .dash-row.tone-stripes{border-left-color:#B3492E;}
+  /* An open enquiry with no ETA: tentative (22 Dec 2026) */
+  .dash-row.tone-tentative{background:#EEF0F8; border-left:3px dashed #6B7AA8;}
+  @media (hover:hover){ .dash-row.tone-tentative:hover{background:#E4E8F4;} }
+  .dash-pill.tentative{background:#6B7AA8;}
   .dash-pill.stripes{color:#8A2A14; box-shadow:inset 0 0 0 1px #B3492E;}
   .dash-pill.orange{background:#E07B00;}
   .dash-section-head.black{color:#111;} .dash-section-head.navy{color:var(--ink);}
@@ -558,6 +562,9 @@
   input[type=date], input[type=datetime-local]{ min-height:35.5px; }
   textarea{resize:vertical; min-height:54px;}
   input:focus, select:focus, textarea:focus{outline:2px solid var(--teal); outline-offset:1px; border-color:var(--teal);}
+  .eta-head{display:flex; align-items:baseline; justify-content:space-between; gap:8px;}
+  .eta-head .link-btn{font-size:12px;}
+  .eta-hint{font-size:12.5px; line-height:1.45; color:#3F4A66; background:#E9ECF6; border-left:3px solid #6B7AA8; border-radius:4px; padding:7px 10px; margin:0 0 10px;}
   .hint{font-size:10.5px; color:var(--ink-soft); margin-top:3px;}
   .opt-group{display:flex; flex-direction:column; gap:6px;}
   .opt{display:flex; align-items:flex-start; gap:7px; font-size:13px; color:var(--ink); padding:6px 8px; border:1px solid var(--line); border-radius:6px; cursor:pointer; background:#FEFDFB; text-transform:none; font-weight:400; letter-spacing:normal;}
@@ -1047,8 +1054,9 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
                     oninput="onPortInput()" onfocus="onPortInput()" onkeydown="handleAutocompleteKeydown(event,'portList')" onblur="setTimeout(hidePortList,150)">
                   <div class="ac-list" id="portList"></div>
                 </div>
-                <div class="field"><label for="eta">ETA</label><input type="date" id="eta" oninput="render()"></div>
+                <div class="field"><div class="eta-head"><label for="eta">ETA</label><button type="button" class="link-btn" id="etaClearBtn" onclick="clearEta()" title="Remove the ETA - the enquiry is then listed as tentative" style="display:none;">Clear ETA</button></div><input type="date" id="eta" oninput="render()"></div>
               </div>
+              <div class="eta-hint" id="etaHint" style="display:none;"></div>
               <label class="opt-inline" style="margin:2px 0 8px;">
                 <input type="checkbox" id="etaRangeMode" onchange="toggleEtaRange(this.checked)"> This is for a range of dates, not a single delivery date
               </label>
@@ -6632,6 +6640,8 @@ function dashboardTodayIso(){
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 function isOpenEnquiryRow(r){ return !r.orderNumber && r.status !== 'cancelled'; }
+// No ETA yet: only a tentative enquiry (John, 22 Dec 2026).
+function isTentativeRow(r){ return isOpenEnquiryRow(r) && !dashboardRowDate(r); }
 function isUpcomingDeliveryRow(r){
   if(!r.orderNumber || r.status === 'cancelled') return false;
   const d = dashboardRowDate(r);
@@ -6767,11 +6777,14 @@ const DASHBOARD_SORT_GETTERS = {
   status: r => r.status || ''
 };
 let dashboardSort = { field: 'eta', dir: 1 };
+// Tentative enquiries always come last, whatever the list is sorted by.
 function sortDashboardRows(rows){
   const getter = DASHBOARD_SORT_GETTERS[dashboardSort.field];
   if(!getter) return rows;
   const dir = dashboardSort.dir;
   return rows.slice().sort((a,b)=>{
+    const tentative = isTentativeRow(a) - isTentativeRow(b);
+    if(tentative) return tentative;
     const av = getter(a), bv = getter(b);
     const aBlank = av === '' || av === null || av === undefined;
     const bBlank = bv === '' || bv === null || bv === undefined;
@@ -6950,6 +6963,7 @@ function dashboardRowDecor(r){
   const status = dashboardStatusPill(r);
   const date = dashboardRowDate(r);
   if(r.status === 'cancelled') return { tone:'', pills:status + (r.cancelReason ? `<span class="dash-pill reason" title="${escAttr(r.cancelReason)}">${escHtml(r.cancelReason)}</span>` : ''), dateLabel: r.orderNumber ? 'Delivery' : 'ETA' };
+  if(isTentativeRow(r)) return { tone:'tentative', pills:status + '<span class="dash-pill tentative">Tentative</span>', dateLabel:'No ETA' };
   if(!r.orderNumber){
     const t = dashboardTiming(dashboardDaysUntil(date));
     return { tone:t.tone, pills:status + t.pill, dateLabel:'ETA' };
@@ -6984,14 +6998,14 @@ function dashboardRowHtml(r){
     <div class="dash-t"><a href="#" class="dash-vessel" style="text-decoration:none;" onclick="event.stopPropagation(); ${open}">${escHtml(r.vesselName || '\u2014')}</a> <a href="#" class="dash-ref" onclick="event.stopPropagation(); ${open}">${escHtml(ref)}</a></div>
     <div class="dash-c dash-sub">${lead}${party('Customer', r.customerName)}</div>
     <div class="dash-p">${dec.pills}</div>
-    <div class="dash-w dash-sub"><span class="dash-date">${dec.dateLabel} ${escHtml(fmtDashboardDate(dashboardRowDate(r) || null))}</span>${sep}<span class="dash-port">${escHtml(r.portName || '\u2014')}</span></div>
+    <div class="dash-w dash-sub"><span class="dash-date">${dec.dateLabel}${dec.tone === 'tentative' ? '' : ' ' + escHtml(fmtDashboardDate(dashboardRowDate(r) || null))}</span>${sep}<span class="dash-port">${escHtml(r.portName || '\u2014')}</span></div>
     <div class="dash-s dash-sub">${lead}${party('Supplier', r.supplierName)}</div>
     <div class="dash-m dash-money">${money('Purchase', r.purchaseTotal, r.purchaseCurrency)}${sep}<wbr>${money('Sale', r.salesTotal, r.salesCurrency)}${sep}<wbr>${gpHtml}</div>
   </div>`;
 }
 // Key to the row colours, above the lists.
 function dashboardKeyHtml(){
-  return `<div class="dash-key">Key <span class="dash-pill stripes">ETA passed</span><span class="dash-pill red">Within 48 hours</span><span class="dash-pill orange">Within 7 days</span><span class="dash-pill red">Supplier due ≤ 7 days</span><span class="dash-pill orange">Supplier due ≤ 14 days</span></div>`;
+  return `<div class="dash-key">Key <span class="dash-pill stripes">ETA passed</span><span class="dash-pill red">Within 48 hours</span><span class="dash-pill orange">Within 7 days</span><span class="dash-pill tentative">Tentative (no ETA)</span><span class="dash-pill red">Supplier due ≤ 7 days</span><span class="dash-pill orange">Supplier due ≤ 14 days</span></div>`;
 }
 // A section: coloured heading with its count. On the dashboard the heading
 // opens that list on its own (filterKey); on a list, it has a link back.
@@ -13102,6 +13116,43 @@ function toggleEtaRange(checked){
   }
   render();
 }
+// Clearing the ETA of an enquiry (John, 22 Dec 2026). One click, instead of
+// emptying the day, month and year of the date box one by one. An enquiry
+// with several ports has an ETA for each option, and is listed under the
+// earliest: clearing one says which still have one, and offers to clear those.
+function clearEta(){
+  document.getElementById('eta').value = '';
+  document.getElementById('etaTo').value = '';
+  document.getElementById('etaRangeMode').checked = false;
+  toggleEtaRange(false); // hides the second date and redraws
+}
+function optionsStillWithEta(){
+  if(!isMultiPort()) return [];
+  const anyNominated = supplyOptions.some(o => o.nominated); // the same options the list goes by
+  return supplyOptions.filter((o, i) => i !== activeOptionIdx && o.eta && (!anyNominated || o.nominated));
+}
+function clearOtherEtas(){
+  optionsStillWithEta().forEach(o => { o.eta = ''; o.etaTo = ''; o.etaRangeMode = false; });
+  render();
+}
+function updateEtaHint(){
+  const btn = document.getElementById('etaClearBtn'), hint = document.getElementById('etaHint');
+  if(!btn || !hint || optionSwapDepth > 0) return;
+  const isOrder = hasOrderNumberSet() || orderNumberPendingAssignment, eta = domFieldValue('eta');
+  btn.style.display = eta && !isOrder ? '' : 'none';
+  let html = '';
+  if(!eta && !isOrder && (domFieldValue('vessel') || domFieldValue('port')) && getOrderStatus() !== 'Cancelled'){
+    const others = optionsStillWithEta();
+    if(others.length){
+      const list = others.map(o => `Option ${escHtml(o.key)}${o.port ? ' (' + escHtml(o.port) + ')' : ''} still has an ETA of ${escHtml(formatDateForQuote(o.eta))}`).join('; ');
+      html = `${list}, so the enquiry is listed under that date. <button type="button" class="link-btn" onclick="clearOtherEtas()">Clear ${others.length > 1 ? 'those' : 'that'} too</button>`;
+    } else {
+      html = 'No ETA: this is listed as a <b>tentative</b> enquiry, at the bottom of Open Enquiries.';
+    }
+  }
+  if(hint.innerHTML !== html) hint.innerHTML = html;
+  hint.style.display = html ? '' : 'none';
+}
 // The single source of truth for how ETA displays everywhere in the system
 // (emails, plain text, PDFs, the trade summary bar) — a single date exactly
 // as before when the range option isn't ticked, or a compact range
@@ -13735,6 +13786,7 @@ async function syncCancelReasonColumn(){
 }
 function render(){
   scheduleFormSectionSummaries();
+  updateEtaHint();
   syncAttachSpecsBox('quote');
   syncAttachSpecsBox('customer');
   renderVesselMetaLine();
