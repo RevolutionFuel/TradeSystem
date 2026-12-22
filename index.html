@@ -2909,6 +2909,47 @@ function base64ToBlob(base64, contentType){
 // saved (a real database id exists) — stores the result permanently against
 // it, so it can be viewed again later from the Summary tab. Returns
 // {ok, path, size, pdfBase64}.
+// Speed log (John, 22 Dec 2026): how long each person waits to start up, open
+// a deal, save, or make a PDF, kept 90 days in public.speed_log. No deal or
+// customer details. Entries go in batches when nothing else is loading;
+// logging never delays an action, and a failure to log is ignored. A wait
+// during which the tab was hidden isn't recorded (browsers slow hidden tabs).
+const SPEED_LOG_FLUSH_MS = 60000, SPEED_LOG_MAX = 200;
+const speedPageReadyMs = Math.round(performance.now());
+let speedLogQueue = [], speedTabHides = document.hidden ? 1 : 0, speedLogSending = false;
+document.addEventListener('visibilitychange', () => { if(document.hidden) speedTabHides++; });
+function speedStart(){ return { t: performance.now(), hides: speedTabHides }; }
+function speedEnd(started, action, detail, ok){
+  try{
+    if(!started || started.hides !== speedTabHides || document.hidden) return;
+    const ms = Math.round(performance.now() - started.t);
+    if(ms < 0 || ms > 600000) return;
+    speedLogQueue.push({ id: crypto.randomUUID(), at: new Date().toISOString(), action, detail: detail || null, ms, ok: ok !== false });
+    if(speedLogQueue.length > SPEED_LOG_MAX) speedLogQueue.shift();
+  }catch(e){ /* never in the way of the action itself */ }
+}
+async function flushSpeedLog(){
+  if(speedLogSending || !speedLogQueue.length || !appStartupComplete || dbRequestsRunning > 0 || orderSaveInProgress) return;
+  const client = window.TS && window.TS.getClient && window.TS.getClient();
+  if(!client) return;
+  speedLogSending = true;
+  const batch = speedLogQueue.slice();
+  try{
+    const { error } = await client.from('speed_log').upsert(batch, { onConflict: 'id', ignoreDuplicates: true });
+    if(!error){ const sent = new Set(batch.map(x => x.id)); speedLogQueue = speedLogQueue.filter(x => !sent.has(x.id)); }
+  }catch(e){ /* kept for the next try */ }
+  finally{ speedLogSending = false; }
+}
+setInterval(flushSpeedLog, SPEED_LOG_FLUSH_MS);
+// What hasn't been sent when the page closes goes with the next visit.
+window.addEventListener('pagehide', () => {
+  try{ if(speedLogQueue.length) localStorage.setItem('ts-speed-log', JSON.stringify(speedLogQueue)); }catch(e){ /* fine to lose */ }
+});
+try{
+  const left = JSON.parse(localStorage.getItem('ts-speed-log') || '[]');
+  localStorage.removeItem('ts-speed-log');
+  if(Array.isArray(left)) speedLogQueue = left.slice(-SPEED_LOG_MAX);
+}catch(e){ /* fine to lose */ }
 async function generatePdfViaBackend(docType, html, orderIdOverride){
   if(!window.TS || !window.TS.getClient) throw new Error('Database connection not available.');
   const client = window.TS.getClient();
@@ -3012,7 +3053,9 @@ async function storeSentPdf(docType){
   if(!isRealUuid(orderId) || !window.TS || !window.TS.getClient) return;
   try{
     const html = await layoutPdfQuotationHtml(docType);
+    const speed = speedStart();
     const result = await generatePdfViaBackend(docType, html, orderId);
+    speedEnd(speed, 'pdf', docType + ' background');
     if(result && result.path && currentOrderDbId === orderId){
       lastStoredPdfPaths[docType] = result.path;
       if(document.getElementById('summaryContent')) renderSummary();
@@ -3058,7 +3101,9 @@ async function draftInOutlookGeneric(opts){
       if(btn) btn.textContent = 'Generating PDF...';
       try{
         const html = opts.pdfDocType === 'invoice' ? await layoutInvoicePdfHtml() : await layoutPdfQuotationHtml(opts.pdfDocType);
+        const speed = speedStart();
         const result = await generatePdfViaBackend(opts.pdfDocType, html);
+        speedEnd(speed, 'pdf', opts.pdfDocType + ' draft');
         if(opts.pdfDocType === 'invoice') noteInterestPdfStored(result);
         attachments.push({
           '@odata.type': '#microsoft.graph.fileAttachment',
@@ -6181,6 +6226,8 @@ async function saveOrderToDatabase(opts){
   // If another deal is put on screen while this one is being saved, the
   // result must not be applied to it.
   const dealTicket = orderLoadSeq;
+  const speed = speedStart(), asksBefore = saveConflictAsks;
+  const speedDetail = auto ? 'background' : 'with an action';
   try{
     // Saved again since it was opened (the other broker, or another tab)?
     // Asked before anything else, so cancelling uses up no order number.
@@ -6219,6 +6266,7 @@ async function saveOrderToDatabase(opts){
       lastSentSavedAt = state.savedAt || null;
       try{
         const result = await window.TS.saveOrder(state, currentOrderDbId);
+        if(attempt === 1 && asksBefore === saveConflictAsks) speedEnd(speed, 'save', speedDetail);
         if(!isCurrentOrderLoad(dealTicket)) return;
         currentOrderDbId = result.id;
         loadedServerSavedAt = state.savedAt || null;
@@ -6248,6 +6296,7 @@ async function saveOrderToDatabase(opts){
       }
     }
   }catch(e){
+    if(asksBefore === saveConflictAsks) speedEnd(speed, 'save', speedDetail, false);
     console.error('TS: saveOrder failed', e);
     autosaveLastError = true;
     autosaveFailures++;
@@ -6292,7 +6341,9 @@ function londonStampText(iso){
   try{ return new Date(iso).toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
   catch(e){ return ''; }
 }
+let saveConflictAsks = 0; // so the speed log leaves out saves that waited for an answer
 function showSaveConflictModal(savedAtIso, deleted){
+  saveConflictAsks++;
   return new Promise(resolve => {
     const existing = document.getElementById('saveConflictOverlay');
     if(existing) existing.remove();
@@ -7255,6 +7306,7 @@ function hideOrderOpeningOverlay(){
   if(el) el.style.display = 'none';
 }
 async function openOrderFromDashboard(id){
+  const speed = speedStart(), asksBefore = saveConflictAsks, savedFirst = orderIsDirty && hasAnyOrderContent();
   // Changes not saved yet (made in the last moment, or a save that failed)
   // are saved first; only if that doesn't work is anything at risk.
   if(orderIsDirty && hasAnyOrderContent()){
@@ -7270,9 +7322,11 @@ async function openOrderFromDashboard(id){
     if(!opened) return; // superseded or cancelled - the newer action owns the screen
     switchView('build');
     switchOrderPage('summary');
+    if(asksBefore === saveConflictAsks) speedEnd(speed, 'open_deal', savedFirst ? 'after saving another' : null);
   }catch(e){
     console.error('TS: openOrderFromDashboard failed', e);
     if(isCurrentOrderLoad(t)){
+      if(asksBefore === saveConflictAsks) speedEnd(speed, 'open_deal', null, false);
       hideOrderOpeningOverlay();
       alert('Could not open ' + (ref || 'that order') + ' \u2014 check your connection and try again. Nothing on screen was changed.');
     }
@@ -12292,22 +12346,26 @@ async function openStoredPdf(docType){
   }
 }
 async function openInvoicePdf(btnEl){
+  let speed = null;
   if(!validateFinalQuantitiesForInvoice()) return;
   if(getInvoiceType()==='invoice' && confirmProgressStatus('invoice')) markStatus('invoiced');
   const btn = btnEl || null;
   const originalLabel = btn ? btn.innerHTML : '';
   if(btn){ btn.disabled = true; btn.textContent = 'Generating PDF...'; }
   try{
+    speed = speedStart();
     await refreshOrderFromRecords(); // latest vessel/contact details into this invoice
     await saveAlongsidePdf();
     if(!(await prepareInterestInvoiceForOutput())) return;
     const html = await layoutInvoicePdfHtml();
     const result = await generatePdfViaBackend('invoice', html);
+    speedEnd(speed, 'pdf', 'invoice button'); speed = null;
     noteInterestPdfStored(result);
     const blob = base64ToBlob(result.pdfBase64, 'application/pdf');
     await downloadPdfBlob(blob, pdfDisplayFilename('invoice'));
     if(result.path){ lastStoredPdfPaths[storageKeyFor('invoice')] = result.path; if(document.getElementById('summaryContent')) renderSummary(); }
   }catch(e){
+    speedEnd(speed, 'pdf', 'invoice button', false);
     console.error('TS: openInvoicePdf failed', e);
     alert('Could not generate the PDF: ' + (e && e.message ? e.message : 'unknown error'));
   }finally{
@@ -12874,6 +12932,7 @@ async function downloadPdfBlob(blob, filename){
 }
 
 async function openPdfQuotation(docType, btnEl){
+  let speed = null;
   docType = docType || 'quotation';
   if(docType==='quotation' && confirmProgressStatus('quote')) markStatus('quoted');
   if(docType==='supplier') markSupplierConfirmedForCurrentView();
@@ -12882,14 +12941,17 @@ async function openPdfQuotation(docType, btnEl){
   const originalLabel = btn ? btn.innerHTML : '';
   if(btn){ btn.disabled = true; btn.textContent = 'Generating PDF...'; }
   try{
+    speed = speedStart();
     await refreshOrderFromRecords(); // latest vessel/contact details into this document
     await saveAlongsidePdf();
     const html = await layoutPdfQuotationHtml(docType);
     const result = await generatePdfViaBackend(docType, html);
+    speedEnd(speed, 'pdf', docType + ' button'); speed = null;
     const blob = base64ToBlob(result.pdfBase64, 'application/pdf');
     await downloadPdfBlob(blob, pdfDisplayFilename(docType));
     if(result.path){ lastStoredPdfPaths[storageKeyFor(docType)] = result.path; if(document.getElementById('summaryContent')) renderSummary(); }
   }catch(e){
+    speedEnd(speed, 'pdf', docType + ' button', false);
     console.error('TS: openPdfQuotation failed', e);
     alert('Could not generate the PDF: ' + (e && e.message ? e.message : 'unknown error'));
   }finally{
@@ -19959,7 +20021,10 @@ async function checkSystemAlerts(){
 }
 
 (async function start(){
+  // Timed from the moment the page was asked for; not when someone had to sign in.
+  let startSpeed = { t: 0, hides: 0 };
   if(window.TS){
+    try{ if(!(await window.TS.getClient().auth.getSession()).data.session) startSpeed = null; }catch(e){ startSpeed = null; }
     await window.TS.requireLogin();
     window.TS.mountUserBadge('tsUserBadgeContainer');
     checkSystemAlerts(); // not awaited - shouldn't block the rest of startup
@@ -20032,7 +20097,7 @@ async function checkSystemAlerts(){
   startupRestoring = false;
   appStartupComplete = true;
   navStart();
-  loadDashboardData(ordersP || undefined, extrasP || undefined);
+  loadDashboardData(ordersP || undefined, extrasP || undefined).then(() => speedEnd(startSpeed, 'start_up', 'page ready ' + speedPageReadyMs));
   if(linkedOrderId && orderLoadSeq === 0) openOrderFromDashboard(linkedOrderId);
 })();
 </script>
