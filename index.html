@@ -2729,7 +2729,7 @@ async function connectOutlook(){
 }
 function connectOutlookViaRedirect(){
   if(orderIsDirty){
-    const proceed = confirm('Connecting Outlook this way will leave this page and come back — any unsaved changes to the order you\'re working on will be lost.\n\nWait until the bar at the top of the deal says Saved, or press Cancel to stay here.');
+    const proceed = confirm('Connecting Outlook this way will leave this page and come back — any unsaved changes to the order you\'re working on will be lost.\n\nPress Cancel to stay here, then click "Not saved yet" in the bar at the top of the deal to save first.');
     if(!proceed) return;
   }
   msalInstance.loginRedirect({ scopes: GRAPH_SCOPES }).catch(function(e){
@@ -2797,7 +2797,7 @@ async function getGraphToken(){
         console.warn('TS: acquireTokenPopup failed, falling back to acquireTokenRedirect', popupError);
       }
       if(orderIsDirty){
-        const proceed = confirm('Outlook needs you to sign in again, which means leaving this page and coming back — any unsaved changes to the order you\'re working on will be lost.\n\nWait until the bar at the top of the deal says Saved, or press Cancel to stay here.');
+        const proceed = confirm('Outlook needs you to sign in again, which means leaving this page and coming back — any unsaved changes to the order you\'re working on will be lost.\n\nPress Cancel to stay here, then click "Not saved yet" in the bar at the top of the deal to save first.');
         if(!proceed) throw new Error('cancelled');
       }
       await msalInstance.acquireTokenRedirect({ scopes: GRAPH_SCOPES, account: graphAccount });
@@ -2924,7 +2924,9 @@ async function generatePdfViaBackend(docType, html, orderIdOverride){
   const parsed = new DOMParser().parseFromString(html, 'text/html');
   parsed.querySelectorAll('.no-print, .print-bar').forEach(el => el.remove());
   const cleanedHtml = '<!DOCTYPE html>' + parsed.documentElement.outerHTML;
-  const doFetch = () => fetch('https://dxaajzdolalessivlseg.supabase.co/functions/v1/generate-pdf', {
+  // Always run beside the database in Paris: left to itself it runs near the
+  // caller, and from Sydney each PDF took 5.5-7 s (22 Dec 2026).
+  const doFetch = () => fetch('https://dxaajzdolalessivlseg.supabase.co/functions/v1/generate-pdf?forceFunctionRegion=eu-west-3', {
     method: 'POST',
     headers: { 'Authorization': 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
     // For an invoice specifically, the actual type (Proforma/Commission/
@@ -5587,6 +5589,9 @@ let lastSavedStateJson = null;
 // was saved again in between - by the other broker, or in another tab -
 // and saving would silently replace that version (20 Dec 2026).
 let loadedServerSavedAt = null;
+// The stamp of the last save this screen sent, whether or not its reply came
+// back: finding that one in the database isn't someone else's save.
+let lastSentSavedAt = null;
 let orderIsDirty = false;
 // Paid Date / Amount Received - not part of the order's own JSONB details
 // blob (they're real columns, edited standalone on the Summary tab for
@@ -5653,51 +5658,98 @@ function hasAnyOrderContent(){
 // restored from, before restoreOrderDraftFromLocalStorage() ever runs.
 let appStartupComplete = false;
 let startupRestoring = false; // true while start() itself restores the last view
-function checkDirtyState(){
-  const nowJson = stateForComparison(collectQuoteState());
+function refreshDirtyFlag(){
   if(lastSavedStateJson === null){
     orderIsDirty = hasAnyOrderContent();
   } else {
-    orderIsDirty = nowJson !== lastSavedStateJson;
+    orderIsDirty = stateForComparison(collectQuoteState()) !== lastSavedStateJson;
   }
   updateSaveBar();
+}
+function checkDirtyState(){
+  refreshDirtyFlag();
   if(appStartupComplete) saveOrderDraftToLocalStorage();
-  maybeAutosave(nowJson);
+  maybeAutosave(false);
 }
 setInterval(checkDirtyState, 1500);
 
-// Autosave (John, 21 Dec 2026): a deal saves itself a moment after the last
-// change - no Save button. Waits until nothing has changed for
-// AUTOSAVE_QUIET_MS (so a save doesn't fire mid-typing), then saves through
-// saveOrderToDatabase() exactly as the button did, including the check for a
-// newer save by someone else. A failed save is retried, waiting longer each
+// Autosave (John, 21 Dec 2026; saves less often since 22 Dec 2026). From
+// Australia each save is two trips to the Paris database, so a deal no longer
+// saves at every pause in typing. It saves by itself only:
+//  - after moving to another page or tab of the app, once that page has
+//    finished loading (saveAfterPageMove);
+//  - with an action that matters: Copy, Draft in Outlook, a PDF, opening
+//    another deal, New order (saveOrderForEmailAction / saveAlongsidePdf);
+//  - when nobody has touched the page for AUTOSAVE_IDLE_MS;
+//  - when the browser tab is hidden or left.
+// Clicking the status in the bar, or Ctrl/Cmd+S, saves at once. Until then
+// the changes are kept on this device (ts-order-draft), and still count as
+// unsaved after a refresh. A failed save is retried, waiting longer each
 // time (up to a minute); if someone else saved the deal and the person
-// chooses not to replace it, autosave holds until they decide (click the
-// status in the bar). Leaving the page or switching tab saves straight away.
-const AUTOSAVE_QUIET_MS = 2500;
-let autosaveSeenJson = null, autosaveChangedAt = 0;
+// chooses not to replace it, autosave holds until they decide.
+const AUTOSAVE_IDLE_MS = 60000;
+let lastUserActivityAt = Date.now();
+['keydown','pointerdown','input','wheel','touchstart'].forEach(t =>
+  window.addEventListener(t, () => { lastUserActivityAt = Date.now(); }, { capture:true, passive:true }));
 let autosaveFailures = 0, autosaveRetryAt = 0;
 let autosaveHeld = false;        // a newer save elsewhere, and the person chose not to replace it
 let autosaveLastError = false;   // the last save attempt failed
-function maybeAutosave(nowJson, immediate){
+function maybeAutosave(immediate){
   if(!appStartupComplete || startupRestoring || orderSaveInProgress || orderStateLoading > 0) return;
-  if(!orderIsDirty || !hasAnyOrderContent()){ autosaveSeenJson = nowJson; return; }
+  if(!orderIsDirty || !hasAnyOrderContent()) return;
   if(!window.TS || !window.TS.saveOrder || autosaveHeld) return;
   if(document.getElementById('saveConflictOverlay')) return;
   const now = Date.now();
-  if(nowJson !== autosaveSeenJson){ autosaveSeenJson = nowJson; autosaveChangedAt = now; if(!immediate) return; }
-  if(!immediate && now - autosaveChangedAt < AUTOSAVE_QUIET_MS) return;
-  if(autosaveLastError && now < autosaveRetryAt) return;
+  if(autosaveLastError){ if(now < autosaveRetryAt) return; }
+  else if(!immediate && now - lastUserActivityAt < AUTOSAVE_IDLE_MS) return;
   saveOrderToDatabase({ auto: true });
 }
+// Works the unsaved state out fresh - the 1.5s poll may not have seen a
+// change made a moment ago.
 function saveNowIfPending(){
   try{
-    if(!orderIsDirty) return;
-    maybeAutosave(stateForComparison(collectQuoteState()), true);
+    if(!appStartupComplete || orderStateLoading > 0) return;
+    refreshDirtyFlag();
+    saveOrderDraftToLocalStorage();
+    maybeAutosave(true);
   }catch(e){ console.warn('TS: immediate save failed to start', e); }
 }
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') saveNowIfPending(); });
 window.addEventListener('pagehide', saveNowIfPending);
+// Requests to the database still running, so a save after a page move can
+// wait for the new page's own data first.
+let dbRequestsRunning = 0;
+(function(){
+  const realFetch = window.fetch.bind(window);
+  window.fetch = function(input, init){
+    const url = typeof input === 'string' ? input : ((input && (input.url || input.href)) || '');
+    const p = realFetch(input, init);
+    if(url.indexOf('.supabase.co/') === -1) return p;
+    dbRequestsRunning++;
+    const done = () => { dbRequestsRunning--; };
+    p.then(done, done);
+    return p;
+  };
+})();
+// After a page move: the new page is drawn and its data has arrived, then the
+// deal saves in the background (John, 22 Dec 2026). A slow page holds the
+// save back for PAGE_MOVE_SAVE_MAX_MS at most; another move starts again.
+const PAGE_MOVE_SAVE_MAX_MS = 6000;
+let pageMoveSaveTimer = null;
+function saveAfterPageMove(){
+  if(!appStartupComplete) return;
+  clearTimeout(pageMoveSaveTimer);
+  const started = Date.now();
+  let quietChecks = 0;
+  const check = () => {
+    quietChecks = dbRequestsRunning > 0 ? 0 : quietChecks + 1;
+    const settled = quietChecks >= 2 || Date.now() - started >= PAGE_MOVE_SAVE_MAX_MS;
+    if(!settled || orderSaveInProgress){ pageMoveSaveTimer = setTimeout(check, 200); return; }
+    pageMoveSaveTimer = null;
+    saveNowIfPending();
+  };
+  pageMoveSaveTimer = setTimeout(check, 300);
+}
 // The status pill in the deal bar: retries a failed save, or reopens the
 // choice after a newer save elsewhere.
 function onSaveStatusClick(){
@@ -5720,13 +5772,18 @@ function saveOrderDraftToLocalStorage(){
     if(!hasAnyOrderContent()){ localStorage.removeItem('ts-order-draft'); return; }
     // serverSavedAt: the stamp of the database version this draft started
     // from, so a restored draft is still checked for a newer save.
-    localStorage.setItem('ts-order-draft', JSON.stringify({ state: collectQuoteState(), dbId: currentOrderDbId, serverSavedAt: loadedServerSavedAt }));
+    localStorage.setItem('ts-order-draft', JSON.stringify({ state: collectQuoteState(), dbId: currentOrderDbId, serverSavedAt: loadedServerSavedAt,
+      unsaved: orderIsDirty, sentSavedAt: lastSentSavedAt }));
   }catch(e){ /* private browsing, storage full, or similar - fine to just skip persistence */ }
 }
 // The counterpart restore, called once at startup (see start() at the
 // bottom of this file) - only when the last-open view was actually the
 // order builder, so this never fires and unexpectedly pulls up an old
 // order while someone's sitting on the Dashboard or Manage Lists.
+function hasUnsavedOrderDraft(){
+  try{ const d = JSON.parse(localStorage.getItem('ts-order-draft') || 'null'); return !!(d && d.state && d.unsaved); }
+  catch(e){ return false; }
+}
 async function restoreOrderDraftFromLocalStorage(){
   try{
     const raw = localStorage.getItem('ts-order-draft');
@@ -5736,8 +5793,11 @@ async function restoreOrderDraftFromLocalStorage(){
     await applyQuoteState(draft.state);
     currentOrderDbId = draft.dbId || null;
     loadedServerSavedAt = (currentOrderDbId && draft.serverSavedAt) || null;
-    lastSavedStateJson = stateForComparison(collectQuoteState());
-    orderIsDirty = false;
+    lastSentSavedAt = draft.sentSavedAt || null;
+    // Changes that hadn't reached the database before the refresh are still
+    // unsaved ('' never matches a real state, so the deal shows as changed).
+    if(draft.unsaved){ lastSavedStateJson = currentOrderDbId ? '' : null; orderIsDirty = true; }
+    else { lastSavedStateJson = stateForComparison(collectQuoteState()); orderIsDirty = false; }
     updateSaveBar();
     return true;
   }catch(e){
@@ -5775,8 +5835,8 @@ function updateSaveBar(){
     btn.classList.add('save-state-red');
     btn.disabled = false;
   } else if(orderIsDirty){
-    btn.textContent = 'Saving\u2026';
-    btn.title = 'Saves automatically a moment after your last change.';
+    btn.textContent = 'Not saved yet';
+    btn.title = 'Saves by itself when you move to another page, send or make a document, or pause for a minute. Click to save now.';
     btn.classList.add('save-state-amber');
     btn.disabled = false;
   } else {
@@ -5787,7 +5847,8 @@ function updateSaveBar(){
   }
 }
 window.addEventListener('beforeunload', function(e){
-  if(orderIsDirty){ saveNowIfPending(); e.preventDefault(); e.returnValue = ''; }
+  saveNowIfPending();
+  if(orderIsDirty){ e.preventDefault(); e.returnValue = ''; }
 });
 
 function resolveVesselId(){
@@ -6117,6 +6178,9 @@ async function saveOrderToDatabase(opts){
   }
   orderSaveInProgress = true;
   updateSaveBar();
+  // If another deal is put on screen while this one is being saved, the
+  // result must not be applied to it.
+  const dealTicket = orderLoadSeq;
   try{
     // Saved again since it was opened (the other broker, or another tab)?
     // Asked before anything else, so cancelling uses up no order number.
@@ -6124,6 +6188,7 @@ async function saveOrderToDatabase(opts){
     if(conflict === 'cancel'){ autosaveHeld = true; return; }
     if(conflict === 'reload'){ autosaveHeld = false; orderSaveInProgress = false; await reloadSavedVersion(); return; }
     autosaveHeld = false;
+    if(!isCurrentOrderLoad(dealTicket)) return;
     // If an order number was requested (via "Assign next") but not yet
     // actually generated, this is the one, only moment it gets pulled from
     // the sequence - guarantees the counter is never touched for an order
@@ -6148,18 +6213,25 @@ async function saveOrderToDatabase(opts){
     // silent swap explained only after the fact.
     for(let attempt = 1; attempt <= 2; attempt++){
       const state = buildOrderSaveState();
+      // Exactly what this save holds. Anything changed while it is on its way
+      // stays unsaved, and goes with the next save (22 Dec 2026).
+      const sentJson = stateForComparison(collectQuoteState());
+      lastSentSavedAt = state.savedAt || null;
       try{
         const result = await window.TS.saveOrder(state, currentOrderDbId);
+        if(!isCurrentOrderLoad(dealTicket)) return;
         currentOrderDbId = result.id;
         loadedServerSavedAt = state.savedAt || null;
         rememberLoadedOrderLinks({ vessel_id: state.vesselId, vessel_name_snapshot: state.vesselNameSnapshot, port_id: state.portId,
           port_name_snapshot: state.portNameSnapshot, default_supplier_org_id: state.supplierOrgId, supplier_name_snapshot: state.supplierNameSnapshot,
           details: { orderProductLines: state.orderProductLines } });
         syncCancelReasonColumn();
-        lastSavedStateJson = stateForComparison(collectQuoteState());
-        orderIsDirty = false;
+        lastSavedStateJson = sentJson;
         autosaveLastError = false; autosaveFailures = 0;
-        updateSaveBar();
+        refreshDirtyFlag();
+        saveOrderDraftToLocalStorage();
+        // Saved after moving to the dashboard: its lists were read before this.
+        if(document.getElementById('viewDashboard').classList.contains('active')) loadDashboardData();
         break;
       }catch(e){
         if(e && e.isQuoteRefCollision && attempt === 1){
@@ -6201,7 +6273,7 @@ async function checkSaveConflict(){
   }catch(e){ console.warn('TS: could not check for a newer save', e); return 'save'; }
   if(!row) return 'save';
   if(row.deleted_at) return showSaveConflictModal(null, true);
-  if(!row.saved_at || row.saved_at === loadedServerSavedAt) return 'save';
+  if(!row.saved_at || row.saved_at === loadedServerSavedAt || row.saved_at === lastSentSavedAt) return 'save';
   return showSaveConflictModal(row.saved_at, false);
 }
 // Ctrl+S (Cmd+S on a Mac) saves the open deal instead of the browser's
@@ -6286,10 +6358,24 @@ async function reloadSavedVersion(){
 async function saveOrderForEmailAction(){
   if(!window.TS || !window.TS.saveOrder) return;
   if(!hasAnyOrderContent()) return;
-  for(let i = 0; orderSaveInProgress && i < 300; i++) await new Promise(r => setTimeout(r, 100));
-  const dirty = lastSavedStateJson === null ? true : stateForComparison(collectQuoteState()) !== lastSavedStateJson;
-  if(!dirty && isRealUuid(currentOrderDbId) && !orderNumberPendingAssignment) return;
-  await saveOrderToDatabase();
+  // Twice at most: the second time only for changes made during the first.
+  for(let pass = 0; pass < 2; pass++){
+    for(let i = 0; orderSaveInProgress && i < 300; i++) await new Promise(r => setTimeout(r, 100));
+    const dirty = lastSavedStateJson === null ? true : stateForComparison(collectQuoteState()) !== lastSavedStateJson;
+    if(!dirty && isRealUuid(currentOrderDbId) && !orderNumberPendingAssignment) return;
+    const stampBefore = loadedServerSavedAt;
+    await saveOrderToDatabase();
+    if(loadedServerSavedAt === stampBefore) return; // failed, or the person chose not to save
+  }
+}
+// Making a PDF saves the deal too. Only a deal with no record yet, or with an
+// order number still to be given, has to be saved before the PDF is built
+// (the PDF is stored against the record and shows the number); otherwise the
+// save runs alongside, so nobody waits for it.
+async function saveAlongsidePdf(){
+  const saving = saveOrderForEmailAction();
+  if(!isRealUuid(currentOrderDbId) || orderNumberPendingAssignment) await saving;
+  else saving.catch(e => console.warn('TS: save alongside the PDF failed', e));
 }
 // Ready for the future Manage/Orders list to call — reuses applyQuoteState()
 // exactly as-is, since details was designed to be exactly what that function
@@ -12213,6 +12299,7 @@ async function openInvoicePdf(btnEl){
   if(btn){ btn.disabled = true; btn.textContent = 'Generating PDF...'; }
   try{
     await refreshOrderFromRecords(); // latest vessel/contact details into this invoice
+    await saveAlongsidePdf();
     if(!(await prepareInterestInvoiceForOutput())) return;
     const html = await layoutInvoicePdfHtml();
     const result = await generatePdfViaBackend('invoice', html);
@@ -12796,6 +12883,7 @@ async function openPdfQuotation(docType, btnEl){
   if(btn){ btn.disabled = true; btn.textContent = 'Generating PDF...'; }
   try{
     await refreshOrderFromRecords(); // latest vessel/contact details into this document
+    await saveAlongsidePdf();
     const html = await layoutPdfQuotationHtml(docType);
     const result = await generatePdfViaBackend(docType, html);
     const blob = base64ToBlob(result.pdfBase64, 'application/pdf');
@@ -15323,6 +15411,7 @@ function switchView(v){
   scheduleStickyOffsetUpdate();
   window.scrollTo(0, 0); // see the matching comment in switchOrderPage() - same stuck-scroll risk when switching into a locked page
   navRecord();
+  saveAfterPageMove();
 }
 // Only acts while the adjustment amount is still empty - once something's
 // actually been typed, whatever currency is showing is treated as a
@@ -15378,6 +15467,7 @@ function switchOrderPage(page){
   window.scrollTo(0, 0);
   updateStageProgress();
   navRecord();
+  saveAfterPageMove();
 }
 /* ============ DEAL PROGRESS ON THE TABS (19 Dec 2026) ============
    Each deal tab shows a tick once its stage is done, and the tab bar ends
@@ -16231,6 +16321,7 @@ function itemDetailSetFieldValue(item, key, value){
 function itemDetailInputId(key){ return 'itemDetailField_' + key.replace('.', '_'); }
 function openItemDetail(kind, id){
   if(!id){ return; } // unsaved rows (blank id) have nothing to look up yet
+  saveAfterPageMove();
   // Remember whichever view is actually showing right now, so Back returns
   // there — Manage Lists normally, but also the order Build view when this
   // was opened from a link on the Summary tab (see summaryEntityLink()).
@@ -19907,6 +19998,10 @@ async function checkSystemAlerts(){
   }catch(e){ /* fine */ }
   const skipRestore = userNavigatedDuringStartup || orderLoadSeq !== 0 || !!linkedOrderId;
   startupRestoring = true;
+  // Changes not saved before a refresh come back whichever page was open -
+  // left alone, the draft holding them would be cleared.
+  let draftRestored = false;
+  if(orderLoadSeq === 0 && hasUnsavedOrderDraft()) draftRestored = await restoreOrderDraftFromLocalStorage();
   if(!skipRestore) try{
     const lastItemDetail = localStorage.getItem('ts-last-item-detail');
     const lastView = localStorage.getItem('ts-last-view');
@@ -19917,7 +20012,7 @@ async function checkSystemAlerts(){
       switchView(lastView);
     }
     if(lastView === 'build'){
-      await restoreOrderDraftFromLocalStorage();
+      if(!draftRestored) await restoreOrderDraftFromLocalStorage();
       if(!hasGeneratedDocuments()) setTimeout(() => { if(appStartupComplete) refreshOrderIfLive(); }, 0);
       const lastOrderPage = localStorage.getItem('ts-last-order-page');
       if(['order','enquire','quote','supply','customer','invoice','summary'].includes(lastOrderPage)) switchOrderPage(lastOrderPage);
