@@ -244,6 +244,18 @@
   .manage-tabs{display:flex; gap:4px; background:rgba(255,255,255,0.12); padding:3px; border-radius:8px; margin:0 auto 0 18px;}
   .manage-tabs button{background:transparent; border:none; padding:6px 16px; font-family:var(--disp); font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:0.05em; color:rgba(255,255,255,0.8); border-radius:6px; cursor:pointer;}
   .manage-tabs button:hover{color:#fff;}
+  /* Jump to order + New order (22 Dec 2026) */
+  .manage-actions{display:flex; align-items:center; gap:8px;}
+  .order-jump{display:flex; align-items:center; gap:6px; margin:0;}
+  .order-jump-box{display:flex; align-items:center; margin:0; height:32px; box-sizing:border-box; background:#fff; border:2px solid transparent; border-radius:6px; padding:0 8px; cursor:text; text-transform:none; letter-spacing:0;}
+  .order-jump-box:focus-within{border-color:#F7BF4A;}
+  .order-jump-box.bad{border-color:#E57368;}
+  .order-jump-box span{font-size:13px; font-weight:700; color:#0A1A3A;}
+  #orderJumpForm .order-jump-box input{width:74px; margin:0; padding:0 0 0 2px; border:none; outline:none; box-shadow:none; background:transparent; font-size:13px; font-weight:600; color:#0A1A3A;}
+  #orderJumpForm .order-jump-box input:focus{border:none; outline:none; box-shadow:none;}
+  #orderJumpForm .order-jump-box input::placeholder{font-weight:400;}
+  .order-jump-msg{font-size:12.5px; font-weight:600; color:#FFC9C2;}
+  .manage-new{background:#F7BF4A; color:#0A1A3A; border:none; font-weight:700; white-space:nowrap;}
   .manage-tabs button.active{background:#F7BF4A; color:#0A1A3A;}
   .sum-controls{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 12px;}
   .sum-seg{display:inline-flex; background:#fff; border:1px solid var(--line); border-radius:8px; overflow:hidden;}
@@ -279,6 +291,14 @@
   .sum-warn{font-size:13px; color:#8a5a00; background:#FDF0D9; border-radius:8px; padding:8px 12px; margin:0 0 12px; line-height:1.45;}
   @media (max-width:640px){
     .manage-tabs{margin-left:10px;}
+    #viewDashboard > .panel-head{flex-wrap:wrap; row-gap:10px;}
+    .manage-actions{width:100%; align-items:flex-start; gap:6px;}
+    .manage-actions .btn-sm{height:32px; flex:none;}
+    .order-jump{flex:1 1 0; min-width:0; flex-wrap:wrap;}
+    .order-jump-box{flex:1 1 0; min-width:0;}
+    #orderJumpForm .order-jump-box input{flex:1 1 auto; width:40px; min-width:0; font-size:16px;}
+    .order-jump-msg{order:3; flex:1 0 100%;}
+    .order-jump-msg:empty{display:none;}
     .manage-tabs button{padding:6px 10px;}
     .sum-tiles{grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px;}
     .sum-tile{padding:10px 12px;}
@@ -954,7 +974,15 @@ header.top.hdr-hidden{transform:translateY(-100%); box-shadow:none;}
         <button type="button" id="manageTabOrders" class="active" role="tab" onclick="switchManageTab('orders')">Orders</button>
         <button type="button" id="manageTabSummary" role="tab" onclick="switchManageTab('summary')">Summary</button>
       </div>
-      <button class="btn-ghost btn-sm" onclick="loadDashboardData()">Refresh</button>
+      <div class="manage-actions">
+        <form class="order-jump" id="orderJumpForm" onsubmit="event.preventDefault(); jumpToOrder();">
+          <span class="order-jump-msg" id="orderJumpMsg" role="alert"></span>
+          <label class="order-jump-box" title="Type an order number and press Enter to open its deal summary"><span>RF</span><input type="text" id="orderJumpInput" inputmode="numeric" placeholder="Order no." autocomplete="off" spellcheck="false" aria-label="Jump to order number, after RF" oninput="orderJumpMessage('')" onkeydown="if(event.key==='Escape'){ this.value=''; orderJumpMessage(''); }"></label>
+          <button type="submit" class="btn-ghost btn-sm" id="orderJumpBtn">Go</button>
+        </form>
+        <button type="button" class="btn-sm manage-new" id="manageNewOrderBtn" onclick="startNewOrderFromManage()" title="Start a new order (the open deal is saved first)">New order</button>
+        <button class="btn-ghost btn-sm" onclick="loadDashboardData()">Refresh</button>
+      </div>
     </div>
     <div class="dashboard-filter-bar" id="dashboardFilterBar"></div>
     <div id="dashboardListContainer" style="overflow-x:auto;"><div class="hint">Loading...</div></div>
@@ -6997,6 +7025,56 @@ const SUMMARY_FY_LAST_MONTH = 4; // April: the financial year ends on 30 April
 const FX_API = 'https://api.frankfurter.dev/v1/';
 let manageTab = 'orders';
 try{ if(localStorage.getItem('ts-manage-tab') === 'summary') manageTab = 'summary'; }catch(e){ /* fine */ }
+// Jump to order (John, 22 Dec 2026): the number after "RF" opens that deal's
+// Summary. A pasted "RF1792", "RF1792B" or invoice number works too.
+function orderJumpMessage(text){
+  document.getElementById('orderJumpMsg').textContent = text;
+  document.querySelector('#orderJumpForm .order-jump-box').classList.toggle('bad', !!text);
+}
+let orderJumpBusy = false;
+async function jumpToOrder(){
+  if(orderJumpBusy) return;
+  const box = document.getElementById('orderJumpInput'), btn = document.getElementById('orderJumpBtn');
+  const m = box.value.trim().match(/^(?:RF)?[\s-]*(\d+)/i);
+  if(!m){ orderJumpMessage(box.value.trim() ? 'Type the number after RF' : ''); box.focus(); return; }
+  const number = 'RF' + m[1];
+  orderJumpBusy = true; btn.disabled = true;
+  try{
+    const row = (dashboardRows || []).find(r => (r.orderNumber || '').trim().toUpperCase() === number);
+    let id = row && row.id;
+    if(!id){
+      // Not in the list on screen: it may still be loading, or the other
+      // broker may only just have made the order.
+      const client = window.TS && window.TS.getClient && window.TS.getClient();
+      if(!client) throw new Error('no connection');
+      const { data, error } = await client.from('orders').select('id').ilike('order_number', number).is('deleted_at', null).limit(1);
+      if(error) throw error;
+      id = data && data[0] && data[0].id;
+    }
+    if(!id){ orderJumpMessage('No order ' + number); box.focus(); box.select(); return; }
+    orderJumpMessage('');
+    await openOrderFromDashboard(id);
+    if(!document.getElementById('viewDashboard').classList.contains('active')) box.value = '';
+  }catch(e){
+    console.error('TS: jumpToOrder failed', e);
+    orderJumpMessage('Could not look up ' + number + ' \u2013 try again');
+  }finally{ orderJumpBusy = false; btn.disabled = false; }
+}
+// New order from Manage: same as the button in the deal bar, then shows the
+// blank Details page.
+async function startNewOrderFromManage(){
+  const btn = document.getElementById('manageNewOrderBtn');
+  if(btn.disabled) return;
+  btn.disabled = true; btn.textContent = 'Starting\u2026';
+  try{
+    // The form isn't ready to clear until start-up has finished.
+    for(let i = 0; !appStartupComplete && i < 200; i++) await new Promise(r => setTimeout(r, 100));
+    if(await startNewOrderFromBar()) switchView('build');
+  }catch(e){
+    console.error('TS: starting a new order failed', e);
+    alert('Could not start a new order \u2014 check your connection and try again.');
+  }finally{ btn.disabled = false; btn.textContent = 'New order'; }
+}
 let summaryYearMode = 'calendar';
 try{ if(localStorage.getItem('ts-summary-year-mode') === 'financial') summaryYearMode = 'financial'; }catch(e){ /* fine */ }
 let summaryYearKey = null;      // the year being shown; null = the one containing today
@@ -15030,10 +15108,13 @@ function showManualCopyModal(html){
 async function startNewOrderFromBar(){
   if(orderIsDirty && hasAnyOrderContent()){
     await saveOrderForEmailAction();
-    if(orderIsDirty && !confirm('The changes to the current deal could not be saved. Starting a new one will discard them. Continue anyway?')) return;
+    if(orderIsDirty && !confirm('The changes to the current deal could not be saved. Starting a new one will discard them. Continue anyway?')) return false;
   }
+  const seqBefore = orderLoadSeq;
   await clearOrder();
+  if(orderLoadSeq !== seqBefore + 1) return false; // another deal was opened meanwhile
   switchOrderPage('order');
+  return true;
 }
 async function clearOrder(){
   // New order wins over any order still loading, and an order opened while
