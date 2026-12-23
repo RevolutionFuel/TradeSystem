@@ -6778,10 +6778,15 @@ const DASHBOARD_SORT_GETTERS = {
 };
 let dashboardSort = { field: 'eta', dir: 1 };
 // Tentative enquiries always come last, whatever the list is sorted by.
-function sortDashboardRows(rows){
+// Past orders run the other way by date: most recent first, unless reversed
+// (John, 23 Dec 2026).
+function dashboardSortDir(pastOrders){
+  return pastOrders && dashboardSort.field === 'eta' ? -dashboardSort.dir : dashboardSort.dir;
+}
+function sortDashboardRows(rows, pastOrders){
   const getter = DASHBOARD_SORT_GETTERS[dashboardSort.field];
   if(!getter) return rows;
-  const dir = dashboardSort.dir;
+  const dir = dashboardSortDir(pastOrders);
   return rows.slice().sort((a,b)=>{
     const tentative = isTentativeRow(a) - isTentativeRow(b);
     if(tentative) return tentative;
@@ -6859,7 +6864,7 @@ function renderDashboardFilterBar(){
   const sortHtml = 1
     ? `<select id="dashboardSortSelect" class="dash-sort-select" onchange="setDashboardSortField(this.value)">` +
       DASHBOARD_SORT_CHOICES.map(([k, label]) => `<option value="${k}" ${k===dashboardSort.field?'selected':''}>Sort by ${escHtml(label)}</option>`).join('') +
-      `</select><button type="button" class="dash-sort-dir" title="Reverse the order" onclick="setDashboardSort(dashboardSort.field)">${dashboardSort.dir === 1 ? '\u25b2' : '\u25bc'}</button>`
+      `</select><button type="button" class="dash-sort-dir" title="Reverse the order" onclick="setDashboardSort(dashboardSort.field)">${dashboardSortDir(dashboardActiveFilter === 'past_orders') === 1 ? '\u25b2' : '\u25bc'}</button>`
     : '';
   // Search box first: typing searches every order and enquiry (see
   // dashboardSearchRows); only the list below is redrawn while typing, so
@@ -6905,7 +6910,7 @@ function renderDashboardList(){
   // Every other list uses the dashboard's layout too: one section, with a
   // link back to the dashboard.
   const filterDef = DASHBOARD_FILTERS.find(f=>f.key===dashboardActiveFilter) || DASHBOARD_FILTERS[1];
-  const rows = sortDashboardRows(dashboardRows.filter(filterDef.test)).map(dashboardRowHtml);
+  const rows = sortDashboardRows(dashboardRows.filter(filterDef.test), filterDef.key === 'past_orders').map(dashboardRowHtml);
   container.innerHTML = dashboardKeyHtml() + dashboardSectionHtml(filterDef.label, 'navy', rows, 'Nothing here right now.', null, true);
 }
 // ---- Two-line trade rows (dashboard and every list) ----
@@ -7017,7 +7022,7 @@ function dashboardSectionHtml(title, tone, rows, emptyText, filterKey, backLink,
 }
 function dashboardHomeHtml(){
   const section = (title, tone, test, empty, filterKey) =>
-    dashboardSectionHtml(title, tone, sortDashboardRows(dashboardRows.filter(test)).map(dashboardRowHtml), empty, filterKey);
+    dashboardSectionHtml(title, tone, sortDashboardRows(dashboardRows.filter(test), test === isPastOrderRow).map(dashboardRowHtml), empty, filterKey);
   return section('Open Enquiries', 'red', isOpenEnquiryRow, 'No open enquiries right now.', 'open_enquiries') +
     section('Upcoming Deliveries', 'orange', isUpcomingDeliveryRow, 'Nothing booked for delivery right now.', 'upcoming_deliveries') +
     section('Unbilled Orders', 'green', isDeliveredUnbilledRow, 'No unbilled orders right now.', 'unbilled_orders') +
